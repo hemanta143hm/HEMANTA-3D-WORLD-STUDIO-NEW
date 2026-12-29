@@ -372,6 +372,14 @@
         <audio id="directorVoicePreview" controls preload="metadata" style="width:100%;margin-top:10px" hidden></audio>
         <p class="hint" id="directorVoiceStatus">Apni story record karo ya audio import karo. Video mein original audio use hogi.</p>
       </div>
+      <label class="director-full-label">Second conversation character
+        <select id="directorDuoCharacter">
+          <option value="">Choose second character</option>
+        </select>
+      </label>
+      <label>Auto Walk duration (seconds)
+        <input id="directorAutoWalkDuration" type="number" min="1" max="60" step="1" value="5">
+      </label>
       <div class="action-row">
         <button type="button" class="secondary" id="directorSpeak">Speak + Lip Sync</button>
         <button type="button" class="secondary" id="directorDuo">Duo Conversation</button>
@@ -380,11 +388,82 @@
       </div>
     </div>
 
+    <div class="director-control-card director-multi-cast-card">
+      <div class="director-section-heading">
+        <div>
+          <span class="eyebrow">MULTI CHARACTER SCENE</span>
+          <h3>Cast Manager</h3>
+        </div>
+        <span class="director-live-status">MULTI CAST</span>
+      </div>
+
+      <p class="hint">Multiple saved characters add karo. Har character ko alag Dance, Run, Walk, Talk ya Idle action assign karo.</p>
+
+      <div class="director-form-grid">
+        <label>Choose saved character
+          <select id="directorCastCharacter">
+            <option value="">Choose character</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="action-row">
+        <button type="button" class="primary" id="directorCastAdd">＋ Add to Cast</button>
+        <button type="button" class="secondary" id="directorCastFrame">◎ Frame All Characters</button>
+      </div>
+
+      <div class="director-camera-tools">
+        <span class="eyebrow">CAMERA CONTROL</span>
+        <div class="action-row">
+          <button type="button" class="secondary" id="directorZoomIn">＋ Zoom In</button>
+          <button type="button" class="secondary" id="directorZoomOut">－ Zoom Out</button>
+          <button type="button" class="secondary" id="directorFocusSelected">◎ Focus Selected</button>
+          <button type="button" class="secondary" id="directorFreeCamera">✥ Free Camera</button>
+          <button type="button" class="secondary" id="directorFollowSelectedNear">◎ Selected Near</button>
+          <button type="button" class="secondary" id="directorFollowSelectedFar">◎ Selected Far</button>
+          <button type="button" class="secondary" id="directorFollowSelectedCurrent">◎ Selected Current View</button>
+          <button type="button" class="secondary" id="directorFollowGroupNear">◎ Group Near</button>
+          <button type="button" class="secondary" id="directorFollowGroupFar">◎ Group Far</button>
+          <button type="button" class="secondary" id="directorFollowGroupCurrent">◎ Group Current View</button>
+        </div>
+        <div class="action-row">
+          <button type="button" class="secondary" id="directorPanLeft">← Pan</button>
+          <button type="button" class="secondary" id="directorPanRight">Pan →</button>
+          <button type="button" class="secondary" id="directorPanUp">↑ Pan</button>
+          <button type="button" class="secondary" id="directorPanDown">↓ Pan</button>
+        </div>
+        <p class="hint">Preview par drag karke rotate, mouse wheel ya pinch se zoom aur two-finger drag se pan karo.</p>
+      </div>
+
+      <div class="action-row">
+        <button type="button" class="primary" id="directorCastPlayAll">▶ Play All Actions</button>
+        <button type="button" class="secondary" id="directorCastStopAll">■ Stop All</button>
+      </div>
+      <div class="action-row">
+        <button type="button" class="secondary" id="directorCameraWide">Wide Shot</button>
+        <button type="button" class="secondary" id="directorCameraMedium">Medium Shot</button>
+        <button type="button" class="secondary" id="directorCameraClose">Close-up</button>
+      </div>
+
+      <div id="directorCastList" class="director-cast-list">
+        <p class="hint">Cast list loading...</p>
+      </div>
+    </div>
+
     <div class="director-control-card">
       <div class="director-section-heading"><div><span class="eyebrow">MOVIE PRODUCTION</span><h3>Shots & Video</h3></div></div>
+      <label class="director-export-resolution">
+        Video Resolution
+        <select id="directorVideoResolution">
+          <option value="480">480p · Fast</option>
+          <option value="720" selected>720p · Recommended</option>
+          <option value="1080">1080p · High Quality</option>
+        </select>
+      </label>
       <div class="action-row">
         <button type="button" class="primary" id="recordShot">＋ Add Shot</button>
         <button type="button" class="secondary" id="directorPreview">▶ Preview</button>
+        <button type="button" class="secondary" id="directorStopPreview" disabled>■ Stop Preview</button>
         <button type="button" class="secondary" id="directorSceneCheck">Scene Check</button>
         <button type="button" class="primary" id="startCapture">● Create / Record Video</button>
         <button type="button" class="secondary" id="stopCapture" disabled>■ Stop & Save</button>

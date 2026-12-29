@@ -85,19 +85,30 @@ function playAction(name, loop = false) {
 
     return engine.playSelectedAnimation(index, loop);
 }
-$('cameraClose')?.addEventListener('click',()=>setCamera('close'));
-$('cameraFar')?.addEventListener('click',()=>setCamera('far'));
-$('cameraManual')?.addEventListener('click',()=>setCamera('manual'));
-$('cameraFree')?.addEventListener('click',()=>setCamera('free'));
-$('manualCamera')?.addEventListener('change',e=>setCamera(e.target.value));
+// Manual Director camera buttons are bound once below.
+$('cameraManual')?.addEventListener('click', () => {
+    setDirectorCamera('manual', 'Manual');
+});
+$('manualCamera')?.addEventListener('change', event => {
+    setDirectorCamera(event.target.value, event.target.selectedOptions?.[0]?.textContent || 'Manual');
+});
 
 // Manual Director camera controls use the existing viewport camera.
 function setDirectorCamera(mode, label) {
-    const ok = viewport()?.followObject(mode);
-    if (!ok) {
+    const engine = viewport();
+    const independentMode = mode === 'free' || mode === 'manual';
+
+    if (!independentMode && !engine?.getSelected?.()) {
         toast('Pehle character ya model select karo.');
         return;
     }
+
+    const ok = engine?.followObject(mode);
+    if (!ok) {
+        toast('Camera mode change nahi ho paya.');
+        return;
+    }
+
     const status = $('directorCameraLabel');
     if (status) status.textContent = 'Camera · ' + label;
 }
@@ -318,6 +329,8 @@ $('storyToDirector')?.addEventListener('click',async()=>{const records=await sto
 let voiceRecorder = null, voiceChunks = [], voiceBlob = null, voiceUrl = '';
 let voiceContext = null, voiceSource = null, voiceDestination = null;
 let activeVideoStream = null;
+let captureFrameId = 0;
+let captureCanvas = null;
 
 function setVoiceBlob(blob, label) {
     if (!blob || !blob.size) { toast('Audio file empty hai.'); return; }
@@ -371,6 +384,563 @@ $('directorVoiceFile')?.addEventListener('change', e => {
     setVoiceBlob(file,'Imported: '+file.name);
 });
 
+// Play the user's own voice with the selected character's Talk animation.
+let directorSpeakActive = false;
+
+// Populate the second character selector from the saved character library.
+async function refreshDuoCharacterSelector() {
+    const select = $('directorDuoCharacter');
+    if (!select) return;
+
+    const previous = select.value;
+    const assets = await store.all('assets');
+    select.replaceChildren();
+
+    const empty = document.createElement('option');
+    empty.value = '';
+    empty.textContent = 'Choose second character';
+    select.append(empty);
+
+    assets.filter(asset => asset.category === 'Characters').forEach(asset => {
+        const option = document.createElement('option');
+        option.value = asset.id;
+        option.textContent = asset.name || 'Character';
+        select.append(option);
+    });
+
+    if ([...select.options].some(option => option.value === previous)) {
+        select.value = previous;
+    }
+}
+
+refreshDuoCharacterSelector().catch(console.error);
+window.addEventListener('hemanta-assets-updated', () => {
+    refreshDuoCharacterSelector().catch(console.error);
+    refreshDirectorCastOptions().catch(console.error);
+});
+
+// Two-character voice scene: alternate Talk animations while the user's
+// original audio plays. This does not synthesize or split dialogue.
+let directorDuoActive = false;
+
+// Auto Walk uses the existing Manual Director movement engine.
+let directorAutoWalkTimer = null;
+
+
+// MULTI-CHARACTER CAST CONTROLLER
+const directorCastEntries = new Map();
+const directorCastMoveTimers = new Map();
+
+async function refreshDirectorCastOptions() {
+    const select = $('directorCastCharacter');
+    if (!select) return;
+
+    const assets = await store.all('assets');
+    const characters = (assets || []).filter(item =>
+        item.category === 'Characters'
+    );
+
+    const previous = select.value;
+    select.replaceChildren();
+
+    characters.forEach(item => {
+        const option = document.createElement('option');
+        option.value = item.id;
+        option.textContent = item.name || item.title || 'Character';
+        select.append(option);
+    });
+
+    if (characters.some(item => String(item.id) === previous)) {
+        select.value = previous;
+    }
+}
+
+function renderDirectorCast() {
+    const list = $('directorCastList');
+    if (!list) return;
+
+    list.replaceChildren();
+
+    if (!directorCastEntries.size) {
+        const empty = document.createElement('p');
+        empty.className = 'hint';
+        empty.textContent = 'Abhi cast empty hai. Saved characters add karo.';
+        list.append(empty);
+        return;
+    }
+
+    directorCastEntries.forEach((entry, id) => {
+        const row = document.createElement('div');
+        row.className = 'director-cast-row';
+        row.dataset.castId = String(id);
+
+        const heading = document.createElement('strong');
+        heading.textContent = entry.name;
+
+        const action = document.createElement('select');
+        action.className = 'director-cast-action';
+        action.setAttribute('aria-label', 'Character action');
+
+        [
+            ['idle', 'Idle'],
+            ['dance', 'Dance'],
+            ['run', 'Run'],
+            ['walk', 'Walk'],
+            ['talk', 'Talk'],
+            ['jump', 'Jump']
+        ].forEach(([value, label]) => {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = label;
+            action.append(option);
+        });
+
+        const direction = document.createElement('select');
+        direction.className = 'director-cast-direction';
+        direction.setAttribute('aria-label', 'Character movement direction');
+
+        [
+            ['forward', 'Forward'],
+            ['back', 'Backward'],
+            ['left', 'Left'],
+            ['right', 'Right']
+        ].forEach(([value, label]) => {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = label;
+            direction.append(option);
+        });
+
+        const play = document.createElement('button');
+        play.type = 'button';
+        play.className = 'secondary';
+        play.dataset.castCommand = 'play';
+        play.textContent = 'Play Action';
+
+        const move = document.createElement('button');
+        move.type = 'button';
+        move.className = 'secondary';
+        move.dataset.castCommand = 'move';
+        move.textContent = 'Move';
+
+        const stop = document.createElement('button');
+        stop.type = 'button';
+        stop.className = 'secondary';
+        stop.dataset.castCommand = 'stop';
+        stop.textContent = 'Stop';
+
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'secondary';
+        remove.dataset.castCommand = 'remove';
+        remove.textContent = 'Remove';
+
+        row.append(heading, action, direction, play, move, stop, remove);
+        list.append(row);
+    });
+}
+
+$('directorCastAdd')?.addEventListener('click', async () => {
+    const id = $('directorCastCharacter')?.value;
+    if (!id) {
+        toast('Pehle saved character select karo.');
+        return;
+    }
+
+    try {
+        const object = await loadCharacter(id);
+        const assets = await store.all('assets');
+        const asset = (assets || []).find(item => String(item.id) === String(id));
+
+        directorCastEntries.set(String(id), {
+            object,
+            name: asset?.name || asset?.title || 'Character'
+        });
+
+        renderDirectorCast();
+        toast('Character cast mein add ho gaya.');
+    } catch (error) {
+        toast(error.message || 'Character load nahi hua.');
+    }
+});
+
+$('directorCastList')?.addEventListener('click', event => {
+    const button = event.target.closest('[data-cast-command]');
+    const row = button?.closest('[data-cast-id]');
+    if (!button || !row) return;
+
+    const id = row.dataset.castId;
+    const entry = directorCastEntries.get(id);
+    if (!entry) return;
+
+    const engine = viewport();
+    const command = button.dataset.castCommand;
+
+    if (command === 'play') {
+        const action = row.querySelector('.director-cast-action')?.value || 'idle';
+        const ok = engine?.playObjectAnimation?.(entry.object, action, true);
+        toast(ok ? `${entry.name}: ${action} playing` : `${entry.name}: matching animation clip nahi mila.`);
+        return;
+    }
+
+    if (command === 'move') {
+        if (directorCastMoveTimers.has(id)) return;
+
+        const direction = row.querySelector('.director-cast-direction')?.value || 'forward';
+        const selectedAction = row.querySelector('.director-cast-action')?.value || 'walk';
+        const movementAction = selectedAction === 'run' ? 'run' : 'walk';
+        const speed = movementAction === 'run' ? 0.16 : 0.08;
+
+        engine?.playObjectAnimation?.(entry.object, movementAction, true);
+
+        const timer = setInterval(() => {
+            if (!engine?.moveObject?.(entry.object, direction, speed)) {
+                clearInterval(timer);
+                directorCastMoveTimers.delete(id);
+                engine?.stopObjectAnimation?.(entry.object);
+            }
+        }, 60);
+
+        directorCastMoveTimers.set(id, timer);
+        return;
+    }
+
+    if (command === 'stop') {
+        const timer = directorCastMoveTimers.get(id);
+        if (timer) clearInterval(timer);
+        directorCastMoveTimers.delete(id);
+        engine?.stopObjectAnimation?.(entry.object);
+        return;
+    }
+
+    if (command === 'remove') {
+        const timer = directorCastMoveTimers.get(id);
+        if (timer) clearInterval(timer);
+        directorCastMoveTimers.delete(id);
+        engine?.stopObjectAnimation?.(entry.object);
+        directorCastEntries.delete(id);
+        renderDirectorCast();
+    }
+});
+
+$('directorCastFrame')?.addEventListener('click', () => {
+    const objects = [...directorCastEntries.values()].map(entry => entry.object);
+    const ok = viewport()?.frameObjects?.(objects);
+    if (!ok) toast('Pehle cast mein characters add karo.');
+});
+
+
+
+// MULTI-CHARACTER SIMULTANEOUS ACTIONS
+$('directorCastPlayAll')?.addEventListener('click', () => {
+    const engine = viewport();
+    let played = 0;
+    let failed = 0;
+
+    directorCastEntries.forEach((entry, id) => {
+        const row = $('directorCastList')?.querySelector(
+            `[data-cast-id="${CSS.escape(id)}"]`
+        );
+        const action = row?.querySelector('.director-cast-action')?.value || 'idle';
+
+        if (engine?.playObjectAnimation?.(entry.object, action, true)) {
+            played++;
+        } else {
+            failed++;
+        }
+    });
+
+    toast(`${played} character actions started${failed ? ` · ${failed} animation unavailable` : ''}`);
+});
+
+$('directorCastStopAll')?.addEventListener('click', () => {
+    const engine = viewport();
+
+    directorCastEntries.forEach((entry, id) => {
+        const timer = directorCastMoveTimers.get(id);
+        if (timer) clearInterval(timer);
+        directorCastMoveTimers.delete(id);
+        engine?.stopObjectAnimation?.(entry.object);
+    });
+
+    toast('All cast actions stopped.');
+});
+
+function setDirectorCastShot(padding) {
+    const objects = [...directorCastEntries.values()].map(entry => entry.object);
+    if (!objects.length) {
+        toast('Pehle cast mein characters add karo.');
+        return;
+    }
+
+    const ok = viewport()?.frameObjects?.(objects, padding);
+    if (!ok) toast('Camera framing nahi ho payi.');
+}
+
+$('directorCameraWide')?.addEventListener('click', () => setDirectorCastShot(2.4));
+$('directorCameraMedium')?.addEventListener('click', () => setDirectorCastShot(1.5));
+$('directorCameraClose')?.addEventListener('click', () => setDirectorCastShot(0.9));
+
+// DIRECTOR CAMERA UI CONTROLS
+$('directorZoomIn')?.addEventListener('click', () => {
+    viewport()?.setDirectorFreeCamera?.();
+    viewport()?.zoomDirectorCamera?.('in');
+});
+
+$('directorZoomOut')?.addEventListener('click', () => {
+    viewport()?.setDirectorFreeCamera?.();
+    viewport()?.zoomDirectorCamera?.('out');
+});
+
+$('directorFocusSelected')?.addEventListener('click', () => {
+    const ok = viewport()?.focusDirectorSelection?.();
+    if (!ok) toast('Pehle character select karo.');
+});
+
+$('directorFreeCamera')?.addEventListener('click', () => {
+    const ok = viewport()?.setDirectorFreeCamera?.();
+    if (!ok) toast('Camera controls available nahi hain.');
+});
+
+function runDirectorSelectedFollow(mode) {
+    const ok = viewport()?.followObject?.(mode);
+    if (!ok) toast('Pehle character select ya load karo.');
+}
+
+function runDirectorGroupFollow(mode) {
+    const objects = [...directorCastEntries.values()].map(entry => entry.object);
+    const ok = viewport()?.followDirectorGroup?.(objects, mode);
+    if (!ok) toast('Pehle cast mein characters add karo.');
+}
+
+$('directorFollowSelectedNear')?.addEventListener('click', () => runDirectorSelectedFollow('near'));
+$('directorFollowSelectedFar')?.addEventListener('click', () => runDirectorSelectedFollow('far'));
+$('directorFollowSelectedCurrent')?.addEventListener('click', () => runDirectorSelectedFollow('current'));
+
+$('directorFollowGroupNear')?.addEventListener('click', () => runDirectorGroupFollow('near'));
+$('directorFollowGroupFar')?.addEventListener('click', () => runDirectorGroupFollow('far'));
+$('directorFollowGroupCurrent')?.addEventListener('click', () => runDirectorGroupFollow('current'));
+
+
+$('directorPanLeft')?.addEventListener('click', () => {
+    viewport()?.setDirectorFreeCamera?.();
+    viewport()?.panDirectorCamera?.(-1, 0);
+});
+
+$('directorPanRight')?.addEventListener('click', () => {
+    viewport()?.setDirectorFreeCamera?.();
+    viewport()?.panDirectorCamera?.(1, 0);
+});
+
+$('directorPanUp')?.addEventListener('click', () => {
+    viewport()?.setDirectorFreeCamera?.();
+    viewport()?.panDirectorCamera?.(0, 1);
+});
+
+$('directorPanDown')?.addEventListener('click', () => {
+    viewport()?.setDirectorFreeCamera?.();
+    viewport()?.panDirectorCamera?.(0, -1);
+});
+
+refreshDirectorCastOptions().catch(console.error);
+renderDirectorCast();
+
+function stopDirectorAutoWalk() {
+    if (directorAutoWalkTimer !== null) {
+        clearTimeout(directorAutoWalkTimer);
+        directorAutoWalkTimer = null;
+    }
+    stopMove();
+    const button = $('directorAutoWalk');
+    if (button) button.textContent = 'Auto Walk';
+}
+
+$('directorAutoWalk')?.addEventListener('click', () => {
+    if (directorAutoWalkTimer !== null) {
+        stopDirectorAutoWalk();
+        toast('Auto Walk stopped.');
+        return;
+    }
+
+    if (!viewport()?.getSelected?.()) {
+        toast('Pehle Manual Director mein character select karo.');
+        return;
+    }
+
+    const input = $('directorAutoWalkDuration');
+    const seconds = Math.min(60, Math.max(1, Number(input?.value) || 5));
+
+    startMove('forward');
+
+    if (moveTimer === null) return;
+
+    const button = $('directorAutoWalk');
+    if (button) button.textContent = 'Stop Auto Walk';
+
+    directorAutoWalkTimer = setTimeout(() => {
+        directorAutoWalkTimer = null;
+        stopMove();
+        if (button) button.textContent = 'Auto Walk';
+        toast('Auto Walk complete.');
+    }, seconds * 1000);
+
+    toast('Character Auto Walk started.');
+});
+
+// Convert the Manual Director story text into a local draft storyboard.
+$('directorGenerateStory')?.addEventListener('click', () => {
+    const story = $('directorStoryText')?.value?.trim();
+
+    if (!story) {
+        toast('Pehle Story / Dialogue box mein story likho.');
+        $('directorStoryText')?.focus();
+        return;
+    }
+
+    const storyInput = $('storyInput');
+    const buildButton = $('buildStoryboard');
+
+    if (!storyInput || !buildButton) {
+        toast('Storyboard engine available nahi hai.');
+        return;
+    }
+
+    storyInput.value = story;
+    buildButton.click();
+
+    toast('Story ko draft storyboard mein convert kiya gaya. Storyboard page par check karo.');
+});
+
+$('directorDuo')?.addEventListener('click', async () => {
+    const audio = $('directorVoicePreview');
+    const firstId = $('manualCharacter')?.value;
+    const secondId = $('directorDuoCharacter')?.value;
+
+    if (!firstId || !secondId) {
+        toast('Dono conversation characters select karo.');
+        return;
+    }
+
+    if (firstId === secondId) {
+        toast('Dono characters alag select karo.');
+        return;
+    }
+
+    if (!voiceBlob || !audio?.src) {
+        toast('Pehle apni conversation voice record ya import karo.');
+        return;
+    }
+
+    if (directorDuoActive) {
+        audio.pause();
+        audio.currentTime = 0;
+        viewport()?.stopSelectedAnimation?.();
+        directorDuoActive = false;
+        return;
+    }
+
+    directorDuoActive = true;
+
+    try {
+        const first = await loadCharacter(firstId);
+        const second = await loadCharacter(secondId);
+
+        if (!first || !second) throw new Error('Dono characters load nahi hue.');
+
+        const half = Math.max(500, (Number.isFinite(audio.duration) ? audio.duration : 10) * 500);
+        const playFirst = () => {
+            if (!directorDuoActive) return;
+            viewport()?.selectObject?.(first);
+            playAction('talk', true);
+        };
+        const playSecond = () => {
+            if (!directorDuoActive) return;
+            viewport()?.selectObject?.(second);
+            playAction('talk', true);
+        };
+
+        playFirst();
+        audio.currentTime = 0;
+
+        let switched = false;
+        const switchTimer = setTimeout(() => {
+            if (!directorDuoActive) return;
+            switched = true;
+            playSecond();
+        }, half);
+
+        audio.onended = () => {
+            clearTimeout(switchTimer);
+            viewport()?.stopSelectedAnimation?.();
+            directorDuoActive = false;
+        };
+
+        await audio.play();
+        toast('Duo scene playing with original voice.');
+
+        audio.addEventListener('pause', () => {
+            clearTimeout(switchTimer);
+            if (!audio.ended) {
+                viewport()?.stopSelectedAnimation?.();
+                directorDuoActive = false;
+            }
+        }, { once: true });
+    } catch (error) {
+        console.error(error);
+        viewport()?.stopSelectedAnimation?.();
+        directorDuoActive = false;
+        toast('Duo conversation start nahi hua: ' + (error.message || 'error'));
+    }
+});
+
+$('directorSpeak')?.addEventListener('click', async () => {
+    const audio = $('directorVoicePreview');
+
+    if (!voiceBlob || !audio?.src) {
+        toast('Pehle apni voice record ya import karo.');
+        return;
+    }
+
+    if (directorSpeakActive) {
+        audio.pause();
+        audio.currentTime = 0;
+        viewport()?.stopSelectedAnimation?.();
+        directorSpeakActive = false;
+        return;
+    }
+
+    directorSpeakActive = true;
+
+    const talkStarted = playAction('talk', true);
+    if (!talkStarted) {
+        console.info('Selected character has no matching Talk animation.');
+    }
+
+    audio.currentTime = 0;
+    audio.onended = () => {
+        viewport()?.stopSelectedAnimation?.();
+        directorSpeakActive = false;
+    };
+
+    audio.onpause = () => {
+        if (audio.ended || !directorSpeakActive) return;
+        viewport()?.stopSelectedAnimation?.();
+        directorSpeakActive = false;
+    };
+
+    try {
+        await audio.play();
+        toast(talkStarted
+            ? 'Voice + Talk animation playing.'
+            : 'Voice playing. Talk animation available nahi hai.');
+    } catch (error) {
+        console.error(error);
+        viewport()?.stopSelectedAnimation?.();
+        directorSpeakActive = false;
+        toast('Voice playback start nahi hua.');
+    }
+});
+
 $('directorPlayVoice')?.addEventListener('click', async () => {
     try {
         const audio = $('directorVoicePreview');
@@ -393,12 +963,56 @@ $('directorClearVoice')?.addEventListener('click', () => {
 });
 
 $('startCapture')?.addEventListener('click', async () => {
-    const canvas = viewport()?.getCanvas();
-    if (!canvas?.captureStream || !window.MediaRecorder) {
-        toast('Video capture supported nahi hai.'); return;
+    const sourceCanvas = viewport()?.getCanvas();
+    const resolution = Number($('directorVideoResolution')?.value || 720);
+    const validResolutions = [480, 720, 1080];
+
+    if (!validResolutions.includes(resolution)) {
+        toast('Valid video resolution select karo.');
+        return;
     }
+
+    if (!sourceCanvas || !window.MediaRecorder || !window.MediaStream) {
+        toast('Video capture supported nahi hai.');
+        return;
+    }
+
+    if (recorder && recorder.state !== 'inactive') {
+        toast('Video already recording hai.');
+        return;
+    }
+
     try {
-        const video = canvas.captureStream(30);
+        captureCanvas = document.createElement('canvas');
+        captureCanvas.width = Math.round(resolution * 16 / 9);
+        captureCanvas.height = resolution;
+
+        const context = captureCanvas.getContext('2d', {
+            alpha: false,
+            desynchronized: true
+        });
+
+        if (!context) throw new Error('Recording canvas unavailable');
+
+        const drawFrame = () => {
+            if (!captureCanvas || !context) return;
+
+            try {
+                context.drawImage(
+                    sourceCanvas,
+                    0, 0, sourceCanvas.width, sourceCanvas.height,
+                    0, 0, captureCanvas.width, captureCanvas.height
+                );
+            } catch (error) {
+                console.warn('Recording frame:', error);
+            }
+
+            captureFrameId = requestAnimationFrame(drawFrame);
+        };
+
+        drawFrame();
+
+        const video = captureCanvas.captureStream(30);
         const tracks = [...video.getVideoTracks()];
         const audio = $('directorVoicePreview');
 
@@ -406,61 +1020,122 @@ $('startCapture')?.addEventListener('click', async () => {
             if (!voiceContext) {
                 const AC = window.AudioContext || window.webkitAudioContext;
                 if (!AC) throw new Error('Audio mixing supported nahi hai');
+
                 voiceContext = new AC();
                 voiceSource = voiceContext.createMediaElementSource(audio);
                 voiceDestination = voiceContext.createMediaStreamDestination();
                 voiceSource.connect(voiceContext.destination);
                 voiceSource.connect(voiceDestination);
             }
+
             await voiceContext.resume();
-            audio.pause(); audio.currentTime = 0;
+            audio.pause();
+            audio.currentTime = 0;
             tracks.push(...voiceDestination.stream.getAudioTracks());
         }
 
         activeVideoStream = new MediaStream(tracks);
-        const mime = ['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm']
-            .find(t => MediaRecorder.isTypeSupported(t));
-        recorder = new MediaRecorder(activeVideoStream,mime ? {mimeType:mime} : undefined);
+
+        const mime = [
+            'video/webm;codecs=vp9,opus',
+            'video/webm;codecs=vp8,opus',
+            'video/webm'
+        ].find(type => MediaRecorder.isTypeSupported(type));
+
+        recorder = new MediaRecorder(
+            activeVideoStream,
+            mime ? { mimeType: mime } : undefined
+        );
+
         recordedChunks = [];
-        recorder.ondataavailable = e => { if (e.data?.size) recordedChunks.push(e.data); };
+
+        recorder.ondataavailable = event => {
+            if (event.data?.size) recordedChunks.push(event.data);
+        };
+
         recorder.onstop = () => {
-            const blob = new Blob(recordedChunks,{type:recorder.mimeType || 'video/webm'});
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = 'hemanta-director-' + Date.now() + '.webm';
-            link.click();
-            setTimeout(() => URL.revokeObjectURL(url),10000);
-            $('captureStatus').textContent = 'Video ready · ' +
-                (blob.size/1048576).toFixed(1) + ' MB · ' +
-                (voiceBlob ? 'Original voice included' : 'No voice audio');
-            activeVideoStream?.getTracks().forEach(t => t.stop());
+            if (captureFrameId) cancelAnimationFrame(captureFrameId);
+            captureFrameId = 0;
+            captureCanvas = null;
+
+            const blob = new Blob(recordedChunks, {
+                type: recorder.mimeType || 'video/webm'
+            });
+
+            if (blob.size) {
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = 'hemanta-director-' +
+                    resolution + 'p-' + Date.now() + '.webm';
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 10000);
+            }
+
+            if (audio) {
+                audio.onended = null;
+                audio.pause();
+            }
+
+            activeVideoStream?.getTracks().forEach(track => track.stop());
             activeVideoStream = null;
+
             $('startCapture').disabled = false;
             $('stopCapture').disabled = true;
+
+            $('captureStatus').textContent = blob.size
+                ? resolution + 'p · 16:9 Video ready · ' +
+                  (blob.size / 1048576).toFixed(1) + ' MB · ' +
+                  (voiceBlob ? 'Original voice included' : 'No voice audio')
+                : 'Recording empty thi. Dobara try karo.';
         };
+
         recorder.start(1000);
+
         $('startCapture').disabled = true;
         $('stopCapture').disabled = false;
-        $('captureStatus').textContent = voiceBlob ?
-            'Recording 3D viewport + your voice…' : 'Recording 3D viewport…';
+        $('captureStatus').textContent = voiceBlob
+            ? 'Recording ' + resolution + 'p · 16:9 + your voice…'
+            : 'Recording ' + resolution + 'p · 16:9 video…';
+
         if (voiceBlob) {
             await audio.play();
             audio.onended = () => {
                 if (recorder && recorder.state !== 'inactive') recorder.stop();
             };
         }
-    } catch (e) {
-        console.error(e);
-        activeVideoStream?.getTracks().forEach(t => t.stop());
-        activeVideoStream = null;
+    } catch (error) {
+        console.error('Video recording failed:', error);
+
+        if (recorder && recorder.state !== 'inactive') {
+            recorder.stop();
+        } else {
+            if (captureFrameId) cancelAnimationFrame(captureFrameId);
+            captureFrameId = 0;
+            captureCanvas = null;
+            activeVideoStream?.getTracks().forEach(track => track.stop());
+            activeVideoStream = null;
+        }
+
         $('startCapture').disabled = false;
         $('stopCapture').disabled = true;
-        toast('Video recording failed: ' + (e.message || 'unknown'));
+        toast('Video recording failed: ' + (error.message || 'unknown'));
     }
 });
 
-$('stopCapture')?.addEventListener('click',()=>{if(recorder&&recorder.state!=='inactive')recorder.stop();});
+$('stopCapture')?.addEventListener('click', () => {
+    if (recorder && recorder.state !== 'inactive') {
+        const audio = $('directorVoicePreview');
+        if (audio) {
+            audio.onended = null;
+            audio.pause();
+        }
+        $('captureStatus').textContent = 'Video finalize ho raha hai…';
+        recorder.stop();
+    }
+});
 
 
 // Manual Director: move the existing live viewport without reinitializing Three.js.
@@ -667,8 +1342,40 @@ async function refreshDirectorWorlds() {
 }
 
 
-// Manual Director shot preview: play saved shots in sequence.
+// Manual Director shot preview with interruptible playback.
+let directorPreviewRunning = false;
+let directorPreviewCancel = null;
+
+function waitDirectorShot(milliseconds) {
+    return new Promise(resolve => {
+        let finished = false;
+        const finish = () => {
+            if (finished) return;
+            finished = true;
+            clearTimeout(timer);
+            if (directorPreviewCancel === finish) directorPreviewCancel = null;
+            resolve();
+        };
+        const timer = setTimeout(finish, milliseconds);
+        directorPreviewCancel = finish;
+    });
+}
+
+function stopDirectorShotPreview() {
+    timelineStop = true;
+    directorPreviewCancel?.();
+    viewport()?.stopSelectedAnimation?.();
+    directorPreviewRunning = false;
+
+    const preview = $('directorPreview');
+    const stop = $('directorStopPreview');
+    if (preview) preview.disabled = false;
+    if (stop) stop.disabled = true;
+}
+
 async function previewDirectorShots() {
+    if (directorPreviewRunning) return;
+
     const records = await store.all('projects');
     const shots = records.find(item => item.kind === 'studio:manual-shots')?.data || [];
 
@@ -683,42 +1390,60 @@ async function previewDirectorShots() {
     }
 
     timelineStop = false;
+    directorPreviewRunning = true;
+
+    const preview = $('directorPreview');
+    const stop = $('directorStopPreview');
+    if (preview) preview.disabled = true;
+    if (stop) stop.disabled = false;
+
     toast('Director shot preview started.');
 
-    for (const shot of shots) {
-        if (timelineStop) break;
+    try {
+        for (const shot of shots) {
+            if (timelineStop) break;
 
-        if (shot.characterId) {
-            try {
-                await loadCharacter(shot.characterId);
-            } catch (error) {
-                console.warn('Shot character load:', error);
-                toast('Shot character load nahi hua.');
-                continue;
+            if (shot.characterId) {
+                try {
+                    await loadCharacter(shot.characterId);
+                } catch (error) {
+                    console.warn('Shot character load:', error);
+                    toast('Shot character load nahi hua.');
+                    continue;
+                }
             }
-        }
 
-        if (timelineStop) break;
+            if (timelineStop) break;
 
-        const camera = String(shot.camera || '').toLowerCase();
-        if (camera.includes('cinematic')) viewport()?.followObject('cinematic');
-        else if (camera.includes('far')) viewport()?.followObject('far');
-        else if (camera.includes('follow')) viewport()?.followObject('close');
+            const camera = String(shot.camera || '').toLowerCase();
 
-        if (shot.action) {
-            const ok = playAction(shot.action, false);
-            if (!ok) {
-                console.warn('No matching GLTF animation clip:', shot.action);
+            if (camera.includes('cinematic')) viewport()?.followObject('cinematic');
+            else if (camera.includes('far')) viewport()?.followObject('far');
+            else if (camera.includes('follow')) viewport()?.followObject('close');
+            else if (camera.includes('manual')) viewport()?.followObject('manual');
+            else if (camera.includes('free')) viewport()?.followObject('free');
+
+            if (shot.action) {
+                const ok = playAction(shot.action, false);
+                if (!ok) console.warn('No matching GLTF animation clip:', shot.action);
             }
-        }
 
-        const duration = Math.max(0.5, Number(shot.duration) || 5);
-        await new Promise(resolve => setTimeout(resolve, duration * 1000));
+            const duration = Math.max(0.5, Number(shot.duration) || 5);
+            await waitDirectorShot(duration * 1000);
+        }
+    } finally {
+        viewport()?.stopSelectedAnimation?.();
+        directorPreviewRunning = false;
+        directorPreviewCancel = null;
+
+        if (preview) preview.disabled = false;
+        if (stop) stop.disabled = true;
+
+        if (!timelineStop) toast('Director shot preview finished.');
     }
-
-    viewport()?.stopSelectedAnimation?.();
-    if (!timelineStop) toast('Director shot preview finished.');
 }
+
+$('directorStopPreview')?.addEventListener('click', stopDirectorShotPreview);
 
 $('directorPreview')?.addEventListener('click', () => {
     previewDirectorShots().catch(error => {

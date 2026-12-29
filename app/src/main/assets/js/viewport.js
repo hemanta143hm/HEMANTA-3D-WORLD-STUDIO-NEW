@@ -819,11 +819,58 @@
     animationId = requestAnimationFrame(animate);
 
     if (controls) controls.update();
-    if (cameraFollow?.object && objects.includes(cameraFollow.object)) {
+    if (cameraFollow?.objects?.length) {
+      const activeObjects = cameraFollow.objects.filter(object =>
+        object && object.parent && objects.includes(object)
+      );
+
+      cameraFollow.objects = activeObjects;
+
+      if (!activeObjects.length) {
+        cameraFollow = null;
+      } else {
+        const bounds = new THREE.Box3();
+        activeObjects.forEach(object => bounds.expandByObject(object));
+
+        const center = bounds.getCenter(new THREE.Vector3());
+        const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+        const radius = Math.max(sphere.radius, 1);
+
+        const target = center.add(new THREE.Vector3(0, 1.2, 0));
+        const shift = target.clone().sub(cameraFollow.lastTarget);
+
+        camera.position.add(shift);
+        controls.target.add(shift);
+        cameraFollow.lastTarget.copy(target);
+
+        // Near/Far group follow automatically adjusts framing as characters spread.
+        // Current View mode preserves the user's manually chosen camera distance.
+        if (cameraFollow.mode !== 'current') {
+          const desiredDistance = radius * (
+            cameraFollow.mode === 'far' ? 5.5 : 2.8
+          );
+
+          const cameraOffset = camera.position.clone().sub(controls.target);
+          const currentDistance = cameraOffset.length();
+          const smoothDistance = THREE.MathUtils.lerp(
+            currentDistance,
+            desiredDistance,
+            0.08
+          );
+
+          if (cameraOffset.lengthSq() > 0.0001) {
+            cameraOffset.setLength(Math.max(smoothDistance, 2));
+            camera.position.copy(controls.target).add(cameraOffset);
+          }
+        }
+      }
+    } else if (cameraFollow?.object && objects.includes(cameraFollow.object)) {
       const current = cameraFollow.object.position;
-      const shift = current.clone().sub(cameraFollow.lastPosition);
-      camera.position.add(shift);
+      const target = current.clone().add(cameraFollow.targetOffset || new THREE.Vector3(0, 1.2, 0));
+      const shift = target.sub(controls.target);
+
       controls.target.add(shift);
+      camera.position.add(shift);
       cameraFollow.lastPosition.copy(current);
       cameraFollow.offset.copy(camera.position.clone().sub(current));
     }
@@ -1204,6 +1251,7 @@
   function resetCamera() {
     if (!camera) return;
 
+    cameraFollow = null;
     camera.position.set(8, 7, 10);
     camera.lookAt(0, 0, 0);
 
@@ -1398,16 +1446,32 @@
 
 
   function followObject(mode) {
-    if (!selected || !camera || !controls) return false;
-    if (mode === 'free') { cameraFollow = null; controls.enabled = true; return true; }
-    const distance = mode === 'far' ? 11 : mode === 'cinematic' ? 7 : 4.5;
-    const height = mode === 'far' ? 5 : 2.8;
-    const target = selected.position.clone();
-    camera.position.copy(target).add(new THREE.Vector3(distance * 0.7, height, distance));
-    controls.target.copy(target).add(new THREE.Vector3(0, 1.2, 0));
+    if (!camera || !controls || !selected) return false;
+
+    const target = selected.position.clone().add(new THREE.Vector3(0, 1.2, 0));
+    let offset;
+
+    if (mode === 'current') {
+      offset = camera.position.clone().sub(controls.target);
+    } else {
+      const distance = mode === 'far' ? 11 : 4.5;
+      const height = mode === 'far' ? 5 : 2.8;
+      offset = new THREE.Vector3(distance * 0.7, height - 1.2, distance);
+    }
+
+    controls.target.copy(target);
+    camera.position.copy(target).add(offset);
     controls.enabled = true;
     controls.update();
-    cameraFollow = { object: selected, mode, offset: camera.position.clone().sub(target), targetOffset: new THREE.Vector3(0, 1.2, 0), lastPosition: selected.position.clone() };
+
+    cameraFollow = {
+      object: selected,
+      mode,
+      offset: camera.position.clone().sub(selected.position),
+      targetOffset: new THREE.Vector3(0, 1.2, 0),
+      lastPosition: selected.position.clone()
+    };
+
     return true;
   }
   let cameraFollow = null;
@@ -1479,6 +1543,245 @@
     action.clampWhenFinished = true; action.play(); return true;
   }
   function stopSelectedAnimation() { if (selected?.userData.mixer) selected.userData.mixer.stopAllAction(); }
+
+  // MULTI-CHARACTER DIRECTOR ENGINE
+  function playObjectAnimation(object, actionName = 'idle', loop = true) {
+    if (!object?.userData?.mixer || !object.userData.animations?.length) {
+      return false;
+    }
+
+    const clips = object.userData.animations;
+    const key = String(actionName || '').toLowerCase();
+
+    const aliases = {
+      dance: ['dance', 'dancing'],
+      run: ['run', 'running', 'sprint'],
+      walk: ['walk', 'walking'],
+      talk: ['talk', 'talking', 'speak', 'speaking'],
+      idle: ['idle', 'stand', 'standing', 'breath'],
+      jump: ['jump', 'jumping']
+    };
+
+    const names = aliases[key] || [key];
+    let index = clips.findIndex(clip => {
+      const name = String(clip.name || '').toLowerCase();
+      return names.some(alias => name.includes(alias));
+    });
+
+    if (index < 0 && /^\d+$/.test(key)) {
+      index = Number(key);
+    }
+
+    if (index < 0 || !clips[index]) return false;
+
+    object.userData.mixer.stopAllAction();
+
+    const action = object.userData.mixer.clipAction(clips[index]);
+    action.reset();
+    action.setLoop(
+      loop ? THREE.LoopRepeat : THREE.LoopOnce,
+      loop ? Infinity : 1
+    );
+    action.clampWhenFinished = true;
+    action.play();
+
+    return true;
+  }
+
+  function stopObjectAnimation(object) {
+    if (!object?.userData?.mixer) return false;
+    object.userData.mixer.stopAllAction();
+    return true;
+  }
+
+  function moveObject(object, direction, amount = 0.18) {
+    if (!object || object.userData?.locked) return false;
+
+    const vectors = {
+      forward: [0, 0, -1],
+      back: [0, 0, 1],
+      left: [-1, 0, 0],
+      right: [1, 0, 0]
+    };
+
+    const vector = vectors[direction];
+    if (!vector) return false;
+
+    object.position.x += vector[0] * amount;
+    object.position.z += vector[2] * amount;
+    object.rotation.y = Math.atan2(vector[0], vector[2]);
+
+    scheduleWorldSave();
+    return true;
+  }
+
+  function frameObjects(targetObjects, padding = 1.45) {
+    if (!camera || !controls) return false;
+
+    const list = (Array.isArray(targetObjects) ? targetObjects : [targetObjects])
+      .filter(object => object && object.parent);
+
+    if (!list.length) return false;
+
+    const bounds = new THREE.Box3();
+    list.forEach(object => bounds.expandByObject(object));
+
+    if (bounds.isEmpty()) return false;
+
+    const center = bounds.getCenter(new THREE.Vector3());
+    const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+    const radius = Math.max(sphere.radius, 1);
+
+    const verticalFov = THREE.MathUtils.degToRad(camera.fov || 45);
+    const aspect = Math.max(camera.aspect || 1, 0.1);
+    const horizontalFov = 2 * Math.atan(
+      Math.tan(verticalFov / 2) * aspect
+    );
+    const limitingFov = Math.min(verticalFov, horizontalFov);
+    const distance = (radius / Math.sin(limitingFov / 2)) * padding;
+
+    const direction = new THREE.Vector3(1, 0.65, 1).normalize();
+
+    cameraFollow = null;
+    controls.enabled = true;
+    controls.target.copy(center);
+    camera.position.copy(center).addScaledVector(direction, distance);
+    camera.near = Math.max(0.01, distance / 1000);
+    camera.far = Math.max(1000, distance * 20);
+    camera.updateProjectionMatrix();
+    controls.update();
+
+    return true;
+  }
+
+
+  // DIRECTOR FREE CAMERA CONTROLS
+
+  function followDirectorGroup(targetObjects, mode = 'current') {
+    if (!camera || !controls) return false;
+
+    const list = (Array.isArray(targetObjects) ? targetObjects : [targetObjects])
+      .filter(object => object && objects.includes(object));
+
+    if (!list.length) return false;
+
+    const bounds = new THREE.Box3();
+    list.forEach(object => bounds.expandByObject(object));
+
+    const center = bounds.getCenter(new THREE.Vector3());
+    const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+    const radius = Math.max(sphere.radius, 1);
+    const target = center.add(new THREE.Vector3(0, 1.2, 0));
+
+    let offset;
+
+    if (mode === 'current') {
+      offset = camera.position.clone().sub(controls.target);
+    } else {
+      const distance = radius * (mode === 'far' ? 5.5 : 2.8);
+      const direction = new THREE.Vector3(1, 0.55, 1).normalize();
+      offset = direction.multiplyScalar(distance);
+    }
+
+    controls.target.copy(target);
+    camera.position.copy(target).add(offset);
+    controls.enabled = true;
+    controls.update();
+
+    cameraFollow = {
+      objects: list,
+      lastTarget: controls.target.clone(),
+      mode
+    };
+
+    return true;
+  }
+
+  function configureDirectorCameraControls() {
+    if (!controls) return false;
+
+    controls.enabled = true;
+    controls.enableRotate = true;
+    controls.enableZoom = true;
+    controls.enablePan = true;
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.rotateSpeed = 0.85;
+    controls.zoomSpeed = 1.0;
+    controls.panSpeed = 0.85;
+    controls.screenSpacePanning = true;
+    controls.minDistance = 1.2;
+    controls.maxDistance = 250;
+
+    if (controls.touches && THREE.TOUCH) {
+      controls.touches.ONE = THREE.TOUCH.ROTATE;
+      controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
+    }
+
+    controls.update();
+    return true;
+  }
+
+  function zoomDirectorCamera(direction, factor = 1.2) {
+    if (!camera || !controls) return false;
+
+    const distance = camera.position.distanceTo(controls.target);
+    const safeFactor = Math.max(1.05, Math.min(Number(factor) || 1.2, 2));
+
+    const nextDistance = direction === 'in'
+      ? distance / safeFactor
+      : distance * safeFactor;
+
+    const clamped = THREE.MathUtils.clamp(
+      nextDistance,
+      controls.minDistance || 1.2,
+      controls.maxDistance || 250
+    );
+
+    const offset = camera.position.clone().sub(controls.target);
+    if (offset.lengthSq() < 0.0001) return false;
+
+    offset.setLength(clamped);
+    camera.position.copy(controls.target).add(offset);
+    controls.update();
+    return true;
+  }
+
+  function panDirectorCamera(horizontal = 0, vertical = 0) {
+    if (!camera || !controls) return false;
+
+    camera.updateMatrix();
+
+    const right = new THREE.Vector3()
+      .setFromMatrixColumn(camera.matrix, 0)
+      .normalize();
+
+    const up = new THREE.Vector3()
+      .setFromMatrixColumn(camera.matrix, 1)
+      .normalize();
+
+    const distance = camera.position.distanceTo(controls.target);
+    const scale = Math.max(0.01, distance * 0.002);
+
+    const offset = right.multiplyScalar(Number(horizontal) * scale)
+      .add(up.multiplyScalar(Number(vertical) * scale));
+
+    camera.position.add(offset);
+    controls.target.add(offset);
+    controls.update();
+    return true;
+  }
+
+  function focusDirectorSelection() {
+    if (!selected) return false;
+    return frameObjects([selected], 1.8);
+  }
+
+  function setDirectorFreeCamera() {
+    cameraFollow = null;
+    return configureDirectorCameraControls();
+  }
+
   function getCanvas() { return renderer?.domElement || null; }
   function getSelected() { return selected; }
 
@@ -1710,6 +2013,16 @@
     jumpSelected,
     playSelectedAnimation,
     stopSelectedAnimation,
+    playObjectAnimation,
+    stopObjectAnimation,
+    moveObject,
+    frameObjects,
+    followDirectorGroup,
+    configureDirectorCameraControls,
+    zoomDirectorCamera,
+    panDirectorCamera,
+    focusDirectorSelection,
+    setDirectorFreeCamera,
     getCanvas,
     getSelected,
     setSelectedExpression,
