@@ -1,5 +1,8 @@
 package com.hemanta.worldstudio
 
+import android.webkit.PermissionRequest
+import android.content.pm.PackageManager
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -23,6 +26,10 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 class MainActivity : Activity() {
+    private var pendingWebPermissionRequest: PermissionRequest? = null
+    private val audioPermissionRequestCode = 701
+
+
     private lateinit var webView: WebView
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
 
@@ -143,6 +150,43 @@ class MainActivity : Activity() {
 
         webView.webViewClient = WebViewClient()
         webView.webChromeClient = object : WebChromeClient() {
+
+            override fun onPermissionRequest(request: PermissionRequest) {
+                runOnUiThread {
+                    val audioOnly = request.resources.all {
+                        it == PermissionRequest.RESOURCE_AUDIO_CAPTURE
+                    }
+
+                    if (!audioOnly ||
+                        !request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                    ) {
+                        request.deny()
+                        return@runOnUiThread
+                    }
+
+                    if (android.os.Build.VERSION.SDK_INT < 23 ||
+                        checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                    } else {
+                        pendingWebPermissionRequest?.deny()
+                        pendingWebPermissionRequest = request
+                        requestPermissions(
+                            arrayOf(Manifest.permission.RECORD_AUDIO),
+                            audioPermissionRequestCode
+                        )
+                    }
+                }
+            }
+
+            override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                if (pendingWebPermissionRequest == request) {
+                    pendingWebPermissionRequest = null
+                }
+            }
+
+
             override fun onShowFileChooser(
                 view: WebView,
                 callback: ValueCallback<Array<Uri>>,
@@ -165,7 +209,12 @@ class MainActivity : Activity() {
                             "model/gltf+json",
                             "application/zip",
                             "application/octet-stream",
-                            "image/*"
+                            "image/*",
+                            "audio/*",
+                            "audio/mpeg",
+                            "audio/mp4",
+                            "audio/wav",
+                            "audio/ogg"
                         )
                     )
                 }
@@ -197,6 +246,27 @@ class MainActivity : Activity() {
             webView.loadUrl("file:///android_asset/index.html")
         } else {
             webView.restoreState(savedInstanceState)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+
+        if (requestCode == audioPermissionRequestCode) {
+            val request = pendingWebPermissionRequest
+            pendingWebPermissionRequest = null
+
+            if (grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            ) {
+                request?.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+            } else {
+                request?.deny()
+            }
         }
     }
 

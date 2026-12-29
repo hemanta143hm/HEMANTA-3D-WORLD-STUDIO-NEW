@@ -31,6 +31,8 @@ function go(page) {
         element.classList.toggle('active', element.id === 'page-' + page);
     });
 
+    window.HemantaDirectorDock?.(page);
+
     document.querySelectorAll('.nav-item').forEach(element => {
         element.classList.toggle('active', element.dataset.page === page);
     });

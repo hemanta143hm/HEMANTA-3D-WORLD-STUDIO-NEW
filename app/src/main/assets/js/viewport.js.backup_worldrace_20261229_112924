@@ -1,0 +1,1262 @@
+(() => {
+  let scene, camera, renderer, controls, transformControls;
+  let animationId = null;
+  const clock = window.THREE ? new THREE.Clock() : { getDelta: () => 0 };
+  let initialized = false;
+  let objects = [];
+  let selected = null;
+  let selectedObjects = [];
+  let clipboardObjects = [];
+  let selectionBox = null;
+  let gridHelper = null;
+  let groundMesh = null;
+  let resizeObserver = null;
+  let undoStack = [];
+  let redoStack = [];
+  let raycaster, pointer;
+  let activeMode = 'select';
+  let activeWorldId = null;
+  let saveTimer = null;
+  let worldSaveQueue = Promise.resolve();
+  let hemiLight = null;
+  let sunLight = null;
+
+  let environmentConfig = {
+    groundSize: 100,
+    groundColor: '#6b9b58',
+    groundHeight: 0,
+    gridDivisions: 100,
+    gridVisible: true,
+    skyColor: '#9bc7e8',
+    time: 'morning'
+  };
+
+  const $ = id => document.getElementById(id);
+
+  function status(message) {
+    const el = $('viewportStatus');
+    if (el) el.textContent = message;
+  }
+
+  function snapshot() {
+    return objects.map(object => ({
+      object,
+      position: object.position.clone(),
+      rotation: object.rotation.clone(),
+      scale: object.scale.clone()
+    }));
+  }
+
+  function remember() {
+    undoStack.push(snapshot());
+    if (undoStack.length > 50) undoStack.shift();
+    redoStack = [];
+    updateHistoryButtons();
+  }
+
+  function restore(state) {
+    const keep = new Set(state.map(item => item.object));
+
+    objects.forEach(object => {
+      if (!keep.has(object)) scene.remove(object);
+    });
+
+    objects = state.map(item => {
+      const object = item.object;
+      scene.add(object);
+      object.position.copy(item.position);
+      object.rotation.copy(item.rotation);
+      object.scale.copy(item.scale);
+      return object;
+    });
+
+    if (selected && !keep.has(selected)) selectObject(null);
+    else if (selected) selectObject(selected);
+
+    updateHistoryButtons();
+    scheduleWorldSave();
+  }
+
+  function undo() {
+    if (!undoStack.length) return;
+    redoStack.push(snapshot());
+    restore(undoStack.pop());
+    status('Undo complete');
+  }
+
+  function redo() {
+    if (!redoStack.length) return;
+    undoStack.push(snapshot());
+    restore(redoStack.pop());
+    status('Redo complete');
+  }
+
+  function updateHistoryButtons() {
+    if ($('undoObject')) $('undoObject').disabled = !undoStack.length;
+    if ($('redoObject')) $('redoObject').disabled = !redoStack.length;
+  }
+
+  function addObject(object, name) {
+    object.userData.editorName = name || 'Object';
+    scene.add(object);
+    objects.push(object);
+    selectObject(object);
+    return object;
+  }
+
+
+  function createPrimitive(type) {
+    if (type === 'cube') {
+      return new THREE.Mesh(
+        new THREE.BoxGeometry(1.5, 1.5, 1.5),
+        new THREE.MeshStandardMaterial({ color: 0xe5a23b })
+      );
+    }
+
+    if (type === 'sphere') {
+      return new THREE.Mesh(
+        new THREE.SphereGeometry(0.8, 24, 16),
+        new THREE.MeshStandardMaterial({ color: 0x438bd1 })
+      );
+    }
+
+    if (type === 'tree') {
+      const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.25, 1.5, 8),
+        new THREE.MeshStandardMaterial({ color: 0x79502d })
+      );
+      trunk.position.y = 0.75;
+
+      const leaves = new THREE.Mesh(
+        new THREE.ConeGeometry(1, 2.2, 8),
+        new THREE.MeshStandardMaterial({ color: 0x267b42 })
+      );
+      leaves.position.y = 2.4;
+
+      const group = new THREE.Group();
+      group.add(trunk, leaves);
+      return group;
+    }
+
+    return null;
+  }
+
+
+  function buildGround() {
+    if (!scene) return;
+
+    if (groundMesh) {
+      scene.remove(groundMesh);
+      groundMesh.geometry.dispose();
+      groundMesh.material.dispose();
+    }
+
+    if (gridHelper) {
+      scene.remove(gridHelper);
+      gridHelper.geometry.dispose();
+      const materials = Array.isArray(gridHelper.material)
+        ? gridHelper.material : [gridHelper.material];
+      materials.forEach(material => material.dispose());
+    }
+
+    const size = Math.max(10, Math.min(500, Number(environmentConfig.groundSize) || 100));
+    const divisions = Math.max(2, Math.min(300, Math.round(Number(environmentConfig.gridDivisions) || 100)));
+    const height = Number(environmentConfig.groundHeight) || 0;
+
+    groundMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(size, size, 64, 64),
+      new THREE.MeshStandardMaterial({
+        color: environmentConfig.groundColor,
+        roughness: 0.95
+      })
+    );
+
+    groundMesh.rotation.x = -Math.PI / 2;
+    groundMesh.position.y = height;
+    groundMesh.userData.isGround = true;
+    scene.add(groundMesh);
+
+    gridHelper = new THREE.GridHelper(
+      size, divisions, 0x526b4a, 0x829879
+    );
+    gridHelper.position.y = height + 0.025;
+    gridHelper.visible = environmentConfig.gridVisible !== false;
+    scene.add(gridHelper);
+
+    const button = $('toggleGrid');
+    if (button) {
+      button.textContent = gridHelper.visible ? 'Hide Grid' : 'Show Grid';
+    }
+  }
+
+  function applyLighting() {
+    if (!scene) return;
+
+    const presets = {
+      morning: { sky: '#9bc7e8', hemi: 1.8, sun: 1.35, color: 0xffffff },
+      afternoon: { sky: '#72b7ed', hemi: 2.0, sun: 1.7, color: 0xffffff },
+      evening: { sky: '#e99a70', hemi: 1.0, sun: 0.85, color: 0xffc18a },
+      night: { sky: '#111b36', hemi: 0.45, sun: 0.22, color: 0x9bbcff }
+    };
+
+    const preset = presets[environmentConfig.time] || presets.morning;
+    const sky = environmentConfig.skyColor || preset.sky;
+
+    scene.background.set(sky);
+    if (hemiLight) hemiLight.intensity = preset.hemi;
+
+    if (sunLight) {
+      sunLight.intensity = preset.sun;
+      sunLight.color.setHex(preset.color);
+    }
+
+    const host = $('worldViewport');
+    if (host) host.style.background = sky;
+  }
+
+  function updateEnvironmentInputs() {
+    const values = {
+      groundSize: environmentConfig.groundSize,
+      groundColor: environmentConfig.groundColor,
+      groundHeight: environmentConfig.groundHeight,
+      gridDivisions: environmentConfig.gridDivisions,
+      skyColor: environmentConfig.skyColor,
+      environmentTime: environmentConfig.time
+    };
+
+    Object.entries(values).forEach(([id, value]) => {
+      const input = $(id);
+      if (input) input.value = value;
+    });
+  }
+
+  function applyEnvironment(config, shouldSave = false) {
+    environmentConfig = {
+      ...environmentConfig,
+      ...(config || {})
+    };
+
+    environmentConfig.groundSize = Math.max(
+      10, Math.min(500, Number(environmentConfig.groundSize) || 100)
+    );
+    environmentConfig.gridDivisions = Math.max(
+      2, Math.min(300, Math.round(Number(environmentConfig.gridDivisions) || 100))
+    );
+    environmentConfig.groundHeight = Math.max(
+      -50, Math.min(50, Number(environmentConfig.groundHeight) || 0)
+    );
+
+    if (scene) {
+      buildGround();
+      applyLighting();
+    }
+
+    updateEnvironmentInputs();
+    if (shouldSave) scheduleWorldSave();
+  }
+
+  function bindEnvironmentControls() {
+    const bindings = {
+      groundSize: 'groundSize',
+      groundColor: 'groundColor',
+      groundHeight: 'groundHeight',
+      gridDivisions: 'gridDivisions',
+      skyColor: 'skyColor',
+      environmentTime: 'time'
+    };
+
+    const skyPresets = {
+      morning: '#9bc7e8',
+      afternoon: '#72b7ed',
+      evening: '#e99a70',
+      night: '#111b36'
+    };
+
+    Object.entries(bindings).forEach(([id, key]) => {
+      $(id)?.addEventListener('change', event => {
+        environmentConfig[key] = event.target.value;
+
+        if (key === 'time') {
+          environmentConfig.skyColor = skyPresets[event.target.value] || '#9bc7e8';
+        }
+
+        applyEnvironment(environmentConfig, true);
+      });
+    });
+  }
+
+  function persistWorld(id) {
+    if (!id) return Promise.resolve();
+
+    // Capture a consistent snapshot immediately when save is requested.
+    const savedObjects = objects
+      .filter(object =>
+        ['cube', 'sphere', 'tree'].includes(object.userData.editorType) ||
+        object.userData.assetId
+      )
+      .map(object => ({
+        type: object.userData.editorType || 'model',
+        assetId: object.userData.assetId || null,
+        name: object.userData.editorName || 'Object',
+        position: object.position.toArray(),
+        rotation: [object.rotation.x, object.rotation.y, object.rotation.z],
+        scale: object.scale.toArray(),
+        visible: object.visible,
+        locked: Boolean(object.userData.locked)
+      }));
+
+    const savedEnvironment = { ...environmentConfig };
+    const savedTerrain = groundMesh
+      ? Array.from(groundMesh.geometry.attributes.position.array)
+      : null;
+
+    worldSaveQueue = worldSaveQueue.catch(() => {}).then(async () => {
+      const worlds = await window.HemantaStorage.all('projects');
+      const world = worlds.find(item => item.id === id);
+      if (!world) return;
+
+      world.objects = savedObjects;
+      world.environment = savedEnvironment;
+      world.terrainVertices = savedTerrain;
+      world.updatedAt = Date.now();
+
+      await window.HemantaStorage.put('projects', world);
+
+      if (activeWorldId === id) status('World saved locally');
+    }).catch(error => {
+      console.error('World save failed:', error);
+      if (activeWorldId === id) status('World save failed');
+      throw error;
+    });
+
+    return worldSaveQueue;
+  }
+  function flushWorldSave() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    return persistWorld(activeWorldId);
+  }
+  function scheduleWorldSave() {
+    if (!activeWorldId) return;
+    clearTimeout(saveTimer);
+    const id = activeWorldId;
+    saveTimer = setTimeout(() => { saveTimer = null; persistWorld(id); }, 500);
+  }
+
+  async function loadWorldObjects(world) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    activeWorldId = world?.id || null;
+
+    applyEnvironment(world?.environment || { time: world?.time || 'morning' });
+    if (world?.terrainVertices && groundMesh && world.terrainVertices.length === groundMesh.geometry.attributes.position.array.length) {
+      groundMesh.geometry.attributes.position.array.set(world.terrainVertices);
+      groundMesh.geometry.attributes.position.needsUpdate = true;
+      groundMesh.geometry.computeVertexNormals();
+    }
+
+    if (selectionBox) {
+      scene.remove(selectionBox);
+      selectionBox = null;
+    }
+
+    if (transformControls) transformControls.detach();
+
+    objects.forEach(object => scene.remove(object));
+    objects = [];
+    selected = null;
+
+    const saved = Array.isArray(world?.objects) ? world.objects : [];
+    let missingModels = 0;
+
+    for (const data of saved) {
+      let object = null;
+
+      if (data.assetId) {
+        try {
+          object = await loadAssetObject(data.assetId, false);
+        } catch (error) {
+          missingModels++;
+          console.warn(
+            'Saved model missing; skipped without replacement:',
+            data.assetId,
+            error
+          );
+          continue;
+        }
+
+        if (!object) {
+          missingModels++;
+          continue;
+        }
+
+        object.userData.assetId = data.assetId;
+      } else {
+        object = createPrimitive(data.type);
+      }
+
+      if (!object) {
+        console.warn('Unsupported saved object type:', data.type);
+        continue;
+      }
+
+      object.userData.editorType = data.type;
+      object.userData.editorName = data.name || data.type;
+      object.userData.locked = Boolean(data.locked);
+      object.visible = data.visible !== false;
+
+      if (Array.isArray(data.position)) {
+        object.position.fromArray(data.position);
+      }
+
+      if (Array.isArray(data.rotation)) {
+        object.rotation.set(...data.rotation);
+      }
+
+      if (Array.isArray(data.scale)) {
+        object.scale.fromArray(data.scale);
+      }
+
+      scene.add(object);
+      objects.push(object);
+    }
+
+    updateProperties();
+    updateHistoryButtons();
+    if (missingModels > 0) {
+      status(`World restored with ${missingModels} missing model(s). Check Asset Library.`);
+    } else {
+      status(saved.length ? 'World objects restored' : 'New empty world ready');
+    }
+  }
+
+  function initialize(world) {
+    const host = $('worldViewport');
+
+    if (!host || !window.THREE) {
+      status('3D library ya viewport nahi mila.');
+      return;
+    }
+
+    if (initialized) {
+      resize();
+      loadWorldObjects(world).catch(error => console.error('World restore failed', error));
+      if (!animationId) animate();
+      return;
+    }
+
+    try {
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x9bc7e8);
+
+      camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+      camera.position.set(8, 7, 10);
+
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        powerPreference: 'low-power'
+      });
+
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      host.appendChild(renderer.domElement);
+
+      if (THREE.OrbitControls) {
+        controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+      }
+
+      hemiLight = new THREE.HemisphereLight(0xffffff, 0x64748b, 2);
+      scene.add(hemiLight);
+
+      sunLight = new THREE.DirectionalLight(0xffffff, 1.5);
+      sunLight.position.set(8, 12, 6);
+      scene.add(sunLight);
+
+      buildGround();
+      applyLighting();
+
+      raycaster = new THREE.Raycaster();
+      pointer = new THREE.Vector2();
+
+      if (THREE.TransformControls) {
+        transformControls = new THREE.TransformControls(
+          camera,
+          renderer.domElement
+        );
+
+        transformControls.setSize(0.8);
+        transformControls.setSpace('world');
+
+        transformControls.addEventListener('mouseDown', () => {
+          if (selected) remember();
+        });
+
+        transformControls.addEventListener('dragging-changed', event => {
+          if (controls) controls.enabled = !event.value;
+        });
+
+        transformControls.addEventListener('objectChange', () => {
+          refreshSelection();
+          scheduleWorldSave();
+        });
+
+        scene.add(transformControls);
+      } else {
+        status('TransformControls library nahi mili.');
+      }
+
+      renderer.domElement.addEventListener('pointerdown', event => { if (terrainMode) { terrainPointerDown = true; sculptTerrain(event); } else selectFromPointer(event); });
+      renderer.domElement.addEventListener('pointermove', event => { if (terrainMode && terrainPointerDown) sculptTerrain(event); });
+      renderer.domElement.addEventListener('pointerup', () => { terrainPointerDown = false; });
+      renderer.domElement.addEventListener('pointercancel', () => { terrainPointerDown = false; });
+
+      initialized = true;
+      resize();
+
+      if (window.ResizeObserver) {
+        resizeObserver = new ResizeObserver(resize);
+        resizeObserver.observe(host);
+      }
+
+      status('3D World ready');
+      if ($('viewportLoading')) $('viewportLoading').hidden = true;
+      loadWorldObjects(world).catch(error => console.error('World restore failed', error));
+      animate();
+
+    } catch (error) {
+      status('3D start error: ' + error.message);
+      console.error(error);
+    }
+  }
+
+  function resize() {
+    const host = $('worldViewport');
+    if (!renderer || !camera || !host) return;
+
+    const width = Math.max(1, host.clientWidth);
+    const height = Math.max(1, host.clientHeight);
+
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+  }
+
+  function animate() {
+    if (!renderer) return;
+
+    animationId = requestAnimationFrame(animate);
+
+    if (controls) controls.update();
+    if (cameraFollow?.object && objects.includes(cameraFollow.object)) {
+      const current = cameraFollow.object.position;
+      const shift = current.clone().sub(cameraFollow.lastPosition);
+      camera.position.add(shift);
+      controls.target.add(shift);
+      cameraFollow.lastPosition.copy(current);
+      cameraFollow.offset.copy(camera.position.clone().sub(current));
+    }
+    const delta = clock.getDelta();
+    objects.forEach(object => object.userData.mixer?.update(delta));
+    if (selectionBox && selected) selectionBox.update();
+
+    renderer.render(scene, camera);
+  }
+
+  function selectFromPointer(event) {
+    if (!initialized || !raycaster) return;
+    if (terrainMode) { sculptTerrain(event); return; }
+
+    // Gizmo drag ko object selection na samjho.
+    if (transformControls && transformControls.axis) return;
+
+    const rect = renderer.domElement.getBoundingClientRect();
+
+    pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+    raycaster.setFromCamera(pointer, camera);
+
+    const hits = raycaster.intersectObjects(objects, true);
+
+    if (!hits.length) {
+      selectObject(null);
+      return;
+    }
+
+    let root = hits[0].object;
+    while (root.parent && root.parent !== scene) {
+      root = root.parent;
+    }
+
+    if (!objects.includes(root)) return;
+
+    if (event.shiftKey) {
+      const index = selectedObjects.indexOf(root);
+      if (index >= 0) selectedObjects.splice(index, 1);
+      else selectedObjects.push(root);
+
+      selected = selectedObjects[selectedObjects.length - 1] || null;
+      updateSelection();
+    } else {
+      selectObject(root);
+    }
+  }
+
+  function updateSelection() {
+    if (selectionBox) {
+      scene.remove(selectionBox);
+      selectionBox = null;
+    }
+
+    if (selected) {
+      selectionBox = new THREE.BoxHelper(selected, 0xffdf45);
+      scene.add(selectionBox);
+    }
+
+    if (transformControls) {
+      if (selected && activeMode !== 'select' &&
+          !selected.userData.locked) {
+        transformControls.attach(selected);
+        transformControls.setMode(activeMode);
+      } else {
+        transformControls.detach();
+      }
+    }
+
+    updateProperties();
+    updateModeButtons();
+  }
+
+  function selectObject(object) {
+    selected = object;
+    selectedObjects = object ? [object] : [];
+    updateSelection();
+  }
+
+  function refreshSelection() {
+    if (!selected) return;
+
+    if (selectionBox) scene.remove(selectionBox);
+
+    selectionBox = new THREE.BoxHelper(selected, 0xffdf45);
+    scene.add(selectionBox);
+
+    updateProperties();
+  }
+
+  function updateProperties() {
+    const name = $('selectedObjectName');
+
+    if (name) {
+      name.textContent = selected
+        ? (selected.userData.editorName || 'Object')
+        : 'No object selected';
+    }
+
+    const values = {
+      objectPosX: selected?.position.x ?? 0,
+      objectPosY: selected?.position.y ?? 0,
+      objectPosZ: selected?.position.z ?? 0,
+      objectRotX: selected ? THREE.MathUtils.radToDeg(selected.rotation.x) : 0,
+      objectRotY: selected ? THREE.MathUtils.radToDeg(selected.rotation.y) : 0,
+      objectRotZ: selected ? THREE.MathUtils.radToDeg(selected.rotation.z) : 0,
+      objectScale: selected ? selected.scale.x : 1
+    };
+
+    Object.entries(values).forEach(([id, value]) => {
+      const input = $(id);
+      if (input) input.value = Number(value).toFixed(2);
+    });
+
+    [
+      'objectPosX', 'objectPosY', 'objectPosZ',
+      'objectRotX', 'objectRotY', 'objectRotZ', 'objectScale',
+      'duplicateObject', 'deleteObject'
+    ].forEach(id => {
+      if ($(id)) $(id).disabled = !selected;
+    });
+
+    updateModeButtons();
+  }
+
+  function updateModeButtons() {
+    const modes = {
+      select: ['modeSelect', 'modeSelectPanel'],
+      translate: ['modeMove', 'modeMovePanel'],
+      rotate: ['modeRotate', 'modeRotatePanel'],
+      scale: ['modeScale', 'modeScalePanel']
+    };
+
+    Object.entries(modes).forEach(([mode, ids]) => {
+      ids.forEach(id => {
+        const button = $(id);
+        if (button) button.classList.toggle('active', activeMode === mode);
+      });
+    });
+  }
+
+  function setMode(mode) {
+    activeMode = mode;
+
+    if (transformControls) {
+      if (selected && mode !== 'select') {
+        transformControls.attach(selected);
+        transformControls.setMode(mode);
+      } else {
+        transformControls.detach();
+      }
+    }
+
+    updateModeButtons();
+
+    const labels = {
+      select: 'Selection mode',
+      translate: 'Move mode',
+      rotate: 'Rotate mode',
+      scale: 'Scale mode'
+    };
+
+    status(labels[mode] || 'Ready');
+  }
+
+  function editTransform() {
+    if (!selected || selected.userData.locked) return;
+
+    remember();
+
+    const number = id => Number($(id).value) || 0;
+
+    selected.position.set(
+      number('objectPosX'),
+      number('objectPosY'),
+      number('objectPosZ')
+    );
+
+    selected.rotation.set(
+      THREE.MathUtils.degToRad(number('objectRotX')),
+      THREE.MathUtils.degToRad(number('objectRotY')),
+      THREE.MathUtils.degToRad(number('objectRotZ'))
+    );
+
+    const scale = Math.max(0.1, number('objectScale'));
+    selected.scale.setScalar(scale);
+
+    refreshSelection();
+    scheduleWorldSave();
+  }
+
+  function duplicateObject() {
+    if (!selectedObjects.length) return;
+
+    remember();
+    const source = [...selectedObjects];
+    const copies = [];
+
+    source.forEach(original => {
+      const copy = original.clone(true);
+      copy.position.x += 1.5;
+      copy.userData = { ...original.userData };
+      copy.userData.editorName =
+        (original.userData.editorName || 'Object') + ' Copy';
+      scene.add(copy);
+      objects.push(copy);
+      copies.push(copy);
+    });
+
+    selectedObjects = copies;
+    selected = copies[copies.length - 1] || null;
+    updateSelection();
+    scheduleWorldSave();
+    status(copies.length + ' object(s) duplicated');
+  }
+
+  function deleteObject() {
+    if (!selectedObjects.length) return;
+
+    const targets = selectedObjects.filter(object => !object.userData.locked);
+    if (!targets.length) {
+      status('Unlock object before deleting');
+      return;
+    }
+
+    remember();
+
+    targets.forEach(object => scene.remove(object));
+    objects = objects.filter(object => !targets.includes(object));
+
+    selectObject(null);
+    scheduleWorldSave();
+    status(targets.length + ' object(s) deleted');
+  }
+
+  function copyObjects() {
+    if (!selectedObjects.length) return;
+    clipboardObjects = selectedObjects.map(object => object.clone(true));
+    status(clipboardObjects.length + ' object(s) copied');
+  }
+
+  function pasteObjects() {
+    if (!clipboardObjects.length) {
+      status('Clipboard empty');
+      return;
+    }
+
+    remember();
+    const copies = clipboardObjects.map(original => {
+      const copy = original.clone(true);
+      copy.position.x += 2;
+      copy.userData = { ...original.userData };
+      copy.userData.editorName =
+        (original.userData.editorName || 'Object') + ' Copy';
+      copy.userData.locked = false;
+      scene.add(copy);
+      objects.push(copy);
+      return copy;
+    });
+
+    selectedObjects = copies;
+    selected = copies[copies.length - 1] || null;
+    updateSelection();
+    scheduleWorldSave();
+    status('Objects pasted');
+  }
+
+  function renameObject() {
+    if (!selected) return;
+    const input = $('renameObjectInput');
+    const name = input?.value.trim();
+    if (!name) {
+      status('Enter an object name');
+      return;
+    }
+
+    selected.userData.editorName = name;
+    updateProperties();
+    scheduleWorldSave();
+    status('Object renamed');
+  }
+
+  function toggleObjectLock() {
+    if (!selectedObjects.length) return;
+
+    const shouldLock = selectedObjects.some(object => !object.userData.locked);
+    selectedObjects.forEach(object => {
+      object.userData.locked = shouldLock;
+    });
+    scheduleWorldSave();
+
+    if (selected?.userData.locked && transformControls) {
+      transformControls.detach();
+    } else if (selected && activeMode !== 'select' && transformControls) {
+      transformControls.attach(selected);
+      transformControls.setMode(activeMode);
+    }
+
+    const button = $('lockObjects');
+    if (button) button.textContent = shouldLock ? 'Unlock' : 'Lock';
+
+    status(shouldLock ? 'Objects locked' : 'Objects unlocked');
+  }
+
+  function toggleObjectVisibility() {
+    if (!selectedObjects.length) return;
+
+    const show = selectedObjects.some(object => !object.visible);
+    selectedObjects.forEach(object => {
+      object.visible = show;
+    });
+
+    scheduleWorldSave();
+    status(show ? 'Objects visible' : 'Objects hidden');
+  }
+
+  function snapToGround() {
+    if (!selectedObjects.length) return;
+
+    remember();
+
+    selectedObjects.forEach(object => {
+      if (object.userData.locked) return;
+      object.updateMatrixWorld(true);
+      const bounds = new THREE.Box3().setFromObject(object);
+      if (!bounds.isEmpty()) {
+        object.position.y += environmentConfig.groundHeight - bounds.min.y;
+      }
+    });
+
+    refreshSelection();
+    scheduleWorldSave();
+    status('Selected objects snapped to ground');
+  }
+
+  function toggleGrid() {
+    if (!gridHelper) return;
+    gridHelper.visible = !gridHelper.visible;
+    environmentConfig.gridVisible = gridHelper.visible;
+    scheduleWorldSave();
+    const button = $('toggleGrid');
+    if (button) button.textContent = gridHelper.visible ? 'Hide Grid' : 'Show Grid';
+  }
+
+  function addCube() {
+    if (!initialized) return;
+    remember();
+    const object = createPrimitive('cube');
+    object.position.set(0, 0.75, 0);
+    addObject(object, 'Cube');
+    selected.userData.editorType = 'cube';
+    scheduleWorldSave();
+  }
+
+  function addSphere() {
+    if (!initialized) return;
+    remember();
+    const object = createPrimitive('sphere');
+    object.position.set(0, 0.8, 0);
+    addObject(object, 'Sphere');
+    selected.userData.editorType = 'sphere';
+    scheduleWorldSave();
+  }
+
+  function addTree() {
+    if (!initialized) return;
+    remember();
+    const object = createPrimitive('tree');
+    addObject(object, 'Tree');
+    selected.userData.editorType = 'tree';
+    scheduleWorldSave();
+  }
+
+  function resetCamera() {
+    if (!camera) return;
+
+    camera.position.set(8, 7, 10);
+    camera.lookAt(0, 0, 0);
+
+    if (controls) {
+      controls.target.set(0, 0, 0);
+      controls.update();
+    }
+  }
+
+  async function importModel(file) {
+    if (!file || !initialized) return;
+
+    const extension = file.name.split('.').pop().toLowerCase();
+    if (!['glb', 'gltf'].includes(extension)) {
+      status('GLB/GLTF model select karo. GLTF dependencies ke liye Asset Library use karo.');
+      return;
+    }
+
+    try {
+      const asset = {
+        id: crypto.randomUUID(),
+        importBatchId: crypto.randomUUID(),
+        relativePath: file.name,
+        name: file.name,
+        category: 'model',
+        mime: file.type || (extension === 'glb' ? 'model/gltf-binary' : 'model/gltf+json'),
+        size: file.size,
+        blob: file,
+        addedAt: Date.now()
+      };
+
+      await window.HemantaStorage.put('assets', asset);
+      await loadAssetObject(asset.id, true);
+      status('Model imported and saved: ' + file.name);
+      window.dispatchEvent(new Event('hemanta-assets-updated'));
+    } catch (error) {
+      console.error('Model import failed:', error);
+      status('Model import failed: ' + (error.message || 'Unknown error'));
+    }
+  }
+
+  async function loadAssetObject(assetId, addToScene = true) {
+    const assets = await window.HemantaStorage.all('assets');
+    const asset = assets.find(item => item.id === assetId);
+    if (!asset || !asset.blob) throw new Error('Asset file not found in local storage');
+    if (!THREE.GLTFLoader) throw new Error('GLTFLoader unavailable');
+
+    const batchAssets = asset.importBatchId
+      ? assets.filter(item => item.importBatchId === asset.importBatchId && item.blob)
+      : [asset];
+
+    const objectUrls = [];
+    const urlByPath = new Map();
+    const basenameCandidates = new Map();
+
+    const normalizePath = value => {
+      try {
+        return decodeURIComponent(String(value).split('?')[0])
+          .replace(/\\/g, '/')
+          .replace(/^\/+/, '')
+          .replace(/^\.\//, '');
+      } catch (_) {
+        return String(value).split('?')[0]
+          .replace(/\\/g, '/')
+          .replace(/^\/+/, '')
+          .replace(/^\.\//, '');
+      }
+    };
+
+    const assetPath = normalizePath(asset.relativePath || asset.name);
+    const baseDir = assetPath.includes('/')
+      ? assetPath.slice(0, assetPath.lastIndexOf('/') + 1)
+      : '';
+
+    for (const item of batchAssets) {
+      const url = URL.createObjectURL(item.blob);
+      objectUrls.push(url);
+
+      const fullPath = normalizePath(item.relativePath || item.name);
+      urlByPath.set(fullPath, url);
+
+      const basename = normalizePath(item.name).split('/').pop();
+      if (!basenameCandidates.has(basename)) {
+        basenameCandidates.set(basename, new Set());
+      }
+      basenameCandidates.get(basename).add(url);
+    }
+
+    const manager = new THREE.LoadingManager();
+    manager.setURLModifier(requestedUrl => {
+      if (/^(data:|blob:|https?:)/i.test(requestedUrl)) {
+        return requestedUrl;
+      }
+
+      let resolvedPath = normalizePath(requestedUrl);
+
+      try {
+        const baseUrl = 'https://asset.local/' + baseDir;
+        resolvedPath = normalizePath(
+          new URL(requestedUrl, baseUrl).pathname
+        );
+      } catch (_) {}
+
+      const exact = urlByPath.get(resolvedPath);
+      if (exact) return exact;
+
+      const basename = resolvedPath.split('/').pop();
+      const candidates = basenameCandidates.get(basename);
+
+      if (candidates?.size === 1) {
+        return [...candidates][0];
+      }
+
+      console.warn('GLTF dependency not found or ambiguous:', requestedUrl);
+      return requestedUrl;
+    });
+
+    const extension = asset.name.split('.').pop().toLowerCase();
+    const loader = new THREE.GLTFLoader(manager);
+
+    try {
+      const source = extension === 'gltf'
+        ? await asset.blob.text()
+        : await asset.blob.arrayBuffer();
+
+      const result = await new Promise((resolve, reject) => {
+        loader.parse(source, '', resolve, reject);
+      });
+
+      const object = result.scene || result.scenes?.[0];
+      if (!object) throw new Error('GLTF scene missing');
+
+      object.userData.editorType = 'model';
+      object.userData.editorName = asset.name;
+      object.userData.assetId = asset.id;
+      object.userData.animations = result.animations || [];
+
+      if (result.animations?.length) {
+        object.userData.mixer = new THREE.AnimationMixer(object);
+      }
+
+      if (addToScene) {
+        remember();
+        addObject(object, asset.name);
+        scheduleWorldSave();
+      }
+
+      return object;
+    } finally {
+      objectUrls.forEach(url => URL.revokeObjectURL(url));
+    }
+  }
+
+  async function addAssetToWorld(assetId) {
+    if (!initialized) throw new Error('Pehle ek world open karo');
+    const existing = objects.find(item => item.userData.assetId === assetId);
+    if (existing) { selectObject(existing); return existing; }
+    const object = await loadAssetObject(assetId, true);
+    object.position.set(0, 0, 0);
+    selectObject(object);
+    scheduleWorldSave();
+    return object;
+  }
+
+  function followObject(mode) {
+    if (!selected || !camera || !controls) return false;
+    if (mode === 'free') { cameraFollow = null; controls.enabled = true; return true; }
+    const distance = mode === 'far' ? 11 : mode === 'cinematic' ? 7 : 4.5;
+    const height = mode === 'far' ? 5 : 2.8;
+    const target = selected.position.clone();
+    camera.position.copy(target).add(new THREE.Vector3(distance * 0.7, height, distance));
+    controls.target.copy(target).add(new THREE.Vector3(0, 1.2, 0));
+    controls.enabled = true;
+    controls.update();
+    cameraFollow = { object: selected, mode, offset: camera.position.clone().sub(target), targetOffset: new THREE.Vector3(0, 1.2, 0), lastPosition: selected.position.clone() };
+    return true;
+  }
+  let cameraFollow = null;
+  let terrainMode = null;
+  let terrainPointerDown = false;
+  function moveSelected(direction, amount = 0.18) {
+    if (!selected || selected.userData.locked) return false;
+    const vector = { forward:[0,0,-1], back:[0,0,1], left:[-1,0,0], right:[1,0,0] }[direction];
+    if (!vector) return false;
+    selected.position.x += vector[0] * amount;
+    selected.position.z += vector[2] * amount;
+    refreshSelection(); scheduleWorldSave(); return true;
+  }
+  function playSelectedAnimation(index = 0, loop = false) {
+    if (!selected?.userData.mixer || !selected.userData.animations?.length) return false;
+    const clip = selected.userData.animations[index] || selected.userData.animations[0];
+    selected.userData.mixer.stopAllAction();
+    const action = selected.userData.mixer.clipAction(clip);
+    action.reset(); action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
+    action.clampWhenFinished = true; action.play(); return true;
+  }
+  function stopSelectedAnimation() { if (selected?.userData.mixer) selected.userData.mixer.stopAllAction(); }
+  function getCanvas() { return renderer?.domElement || null; }
+  function getSelected() { return selected; }
+
+  function setTerrainMode(mode) {
+    terrainMode = mode;
+    if (controls) controls.enabled = !mode;
+    status(mode ? `Terrain ${mode}: drag on ground` : 'Terrain editing off');
+    ['terrainRaise','terrainLower','terrainSmooth'].forEach(id => $(id)?.classList.toggle('active', id === `terrain${mode?.[0]?.toUpperCase()}${mode?.slice(1)}`));
+  }
+  function sculptTerrain(event) {
+    if (!terrainMode || !groundMesh || !raycaster) return false;
+    const rect = renderer.domElement.getBoundingClientRect();
+    pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+    const hit = raycaster.intersectObject(groundMesh, false)[0];
+    if (!hit) return true;
+    const local = groundMesh.worldToLocal(hit.point.clone());
+    const position = groundMesh.geometry.attributes.position;
+    const brush = Number($('terrainBrush')?.value || 4) * (Number(environmentConfig.groundSize) / 100) * 0.45;
+    const strength = 0.055;
+    const previous = terrainMode === 'smooth' ? position.array.slice() : null;
+    const rowSize = 65;
+    for (let i = 0; i < position.count; i++) {
+      const dx = position.getX(i) - local.x;
+      const dy = position.getY(i) - local.y;
+      const distance = Math.sqrt(dx*dx + dy*dy);
+      if (distance > brush) continue;
+      const falloff = 1 - distance / brush;
+      const current = position.getZ(i);
+      if (terrainMode === 'raise') position.setZ(i, current - strength * falloff);
+      else if (terrainMode === 'lower') position.setZ(i, current + strength * falloff);
+      else {
+        const neighbors = [i-1, i+1, i-rowSize, i+rowSize].filter(n => n >= 0 && n < position.count && Math.abs(Math.floor(n/rowSize)-Math.floor(i/rowSize)) <= 1);
+        const average = neighbors.reduce((sum, n) => sum + previous[n*3+2], current) / (neighbors.length + 1);
+        position.setZ(i, current + (average-current) * falloff * 0.55);
+      }
+    }
+    position.needsUpdate = true;
+    groundMesh.geometry.computeVertexNormals();
+    scheduleWorldSave();
+    return true;
+  }
+
+  function bindEditor() {
+    bindEnvironmentControls();
+    $('addCube')?.addEventListener('click', addCube);
+    $('addSphere')?.addEventListener('click', addSphere);
+    $('addTree')?.addEventListener('click', addTree);
+    $('terrainRaise')?.addEventListener('click', () => setTerrainMode(terrainMode === 'raise' ? null : 'raise'));
+    $('terrainLower')?.addEventListener('click', () => setTerrainMode(terrainMode === 'lower' ? null : 'lower'));
+    $('terrainSmooth')?.addEventListener('click', () => setTerrainMode(terrainMode === 'smooth' ? null : 'smooth'));
+    $('resetCamera')?.addEventListener('click', resetCamera);
+
+    $('duplicateObject')?.addEventListener('click', duplicateObject);
+    $('deleteObject')?.addEventListener('click', deleteObject);
+    $('copyObjects')?.addEventListener('click', copyObjects);
+    $('pasteObjects')?.addEventListener('click', pasteObjects);
+    $('renameObject')?.addEventListener('click', renameObject);
+    $('lockObjects')?.addEventListener('click', toggleObjectLock);
+    $('visibilityObjects')?.addEventListener('click', toggleObjectVisibility);
+    $('snapGround')?.addEventListener('click', snapToGround);
+    $('toggleGrid')?.addEventListener('click', toggleGrid);
+    $('undoObject')?.addEventListener('click', undo);
+    $('redoObject')?.addEventListener('click', redo);
+
+    $('modeSelect')?.addEventListener('click', () => setMode('select'));
+    $('modeMove')?.addEventListener('click', () => setMode('translate'));
+    $('modeRotate')?.addEventListener('click', () => setMode('rotate'));
+    $('modeScale')?.addEventListener('click', () => setMode('scale'));
+
+    $('modeSelectPanel')?.addEventListener('click', () => setMode('select'));
+    $('modeMovePanel')?.addEventListener('click', () => setMode('translate'));
+    $('modeRotatePanel')?.addEventListener('click', () => setMode('rotate'));
+    $('modeScalePanel')?.addEventListener('click', () => setMode('scale'));
+
+    [
+      'objectPosX', 'objectPosY', 'objectPosZ',
+      'objectRotX', 'objectRotY', 'objectRotZ', 'objectScale'
+    ].forEach(id => {
+      $(id)?.addEventListener('change', editTransform);
+    });
+
+    $('model3DInput')?.addEventListener('change', event => {
+      importModel(event.target.files?.[0]);
+      event.target.value = '';
+    });
+
+    updateProperties();
+    updateHistoryButtons();
+    updateModeButtons();
+  }
+
+  document.addEventListener('hemanta-world-opened', event => initialize(event.detail));
+
+  document.addEventListener('hemanta-world-closed', () => {
+    flushWorldSave();
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    activeWorldId = null;
+    if (animationId) cancelAnimationFrame(animationId);
+    animationId = null;
+
+    if (resizeObserver) resizeObserver.disconnect();
+    resizeObserver = null;
+  });
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindEditor);
+  } else {
+    bindEditor();
+  }
+
+  window.HemantaViewport = {
+    initialize,
+    resize,
+    resetCamera,
+    undo,
+    redo,
+    setMode,
+    selectObject,
+    snapToGround,
+    addAssetToWorld,
+    loadAssetObject,
+    followObject,
+    moveSelected,
+    playSelectedAnimation,
+    stopSelectedAnimation,
+    getCanvas,
+    getSelected,
+    flushWorldSave
+  };
+})();

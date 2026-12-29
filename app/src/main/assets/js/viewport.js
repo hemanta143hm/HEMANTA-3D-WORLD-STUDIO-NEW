@@ -706,6 +706,113 @@
     camera.updateProjectionMatrix();
   }
 
+
+  const directorEnvironmentSettings = {
+    birds:false, butterflies:false, deer:false, tigers:false,
+    monkeys:false, grass:false, clouds:false
+  };
+  let directorEnvironmentClock = 0;
+
+  function detectDirectorEnvironmentCategory(name) {
+    const value = String(name || '').toLowerCase();
+    if (/butterfl/.test(value)) return 'butterflies';
+    if (/bird|eagle|pigeon|parrot/.test(value)) return 'birds';
+    if (/deer|stag|doe/.test(value)) return 'deer';
+    if (/tiger|tigress/.test(value)) return 'tigers';
+    if (/monkey|dog|puppy/.test(value)) return 'monkeys';
+    if (/grass|flower|plant|bush|shrub/.test(value)) return 'grass';
+    if (/cloud/.test(value)) return 'clouds';
+    return '';
+  }
+
+  function setEnvironmentAnimation(category, enabled) {
+    if (!Object.prototype.hasOwnProperty.call(directorEnvironmentSettings, category)) return false;
+    directorEnvironmentSettings[category] = Boolean(enabled);
+
+    objects.forEach(object => {
+      const detected = object.userData.directorEnvironmentCategory ||
+        detectDirectorEnvironmentCategory(object.userData.editorName || object.name);
+      if (detected !== category) return;
+
+      if (!enabled) {
+        const base = object.userData.directorMotionBase;
+        if (base) {
+          object.position.copy(base.position);
+          object.rotation.y = base.rotationY;
+          delete object.userData.directorMotionBase;
+        }
+        object.traverse(child => {
+          if (child.userData.directorBaseRotation !== undefined) {
+            child.rotation.z = child.userData.directorBaseRotation;
+            delete child.userData.directorBaseRotation;
+          }
+        });
+      } else if (!object.userData.directorMotionBase) {
+        object.userData.directorMotionBase = {
+          position: object.position.clone(),
+          rotationY: object.rotation.y,
+          phase: (objects.indexOf(object) + 1) * 1.73
+        };
+      }
+    });
+    return true;
+  }
+
+  function startAllEnvironmentAnimations(enabled = true) {
+    Object.keys(directorEnvironmentSettings).forEach(category => {
+      setEnvironmentAnimation(category, enabled);
+    });
+    return true;
+  }
+
+  function updateDirectorEnvironmentAnimations(delta) {
+    directorEnvironmentClock += Math.min(Math.max(delta, 0), 0.05);
+
+    objects.forEach(object => {
+      const category = object.userData.directorEnvironmentCategory ||
+        detectDirectorEnvironmentCategory(object.userData.editorName || object.name);
+
+      if (!category || !directorEnvironmentSettings[category]) return;
+
+      if (!object.userData.directorMotionBase) {
+        object.userData.directorMotionBase = {
+          position: object.position.clone(),
+          rotationY: object.rotation.y,
+          phase: (objects.indexOf(object) + 1) * 1.73
+        };
+      }
+
+      const base = object.userData.directorMotionBase;
+      const t = directorEnvironmentClock + base.phase;
+
+      if (category === 'grass') {
+        object.traverse(child => {
+          if (!child.isMesh && !child.isGroup) return;
+          if (child.userData.directorBaseRotation === undefined) {
+            child.userData.directorBaseRotation = child.rotation.z;
+          }
+          child.rotation.z = child.userData.directorBaseRotation +
+            Math.sin(t * 2.2 + child.id) * 0.07;
+        });
+      } else if (category === 'clouds') {
+        object.position.x = base.position.x + Math.sin(t * 0.12) * 2.5;
+        object.position.y = base.position.y + Math.sin(t * 0.25) * 0.12;
+      } else {
+        const aerial = category === 'birds' || category === 'butterflies';
+        const radius = aerial ? 1.3 : 0.45;
+        const speed = category === 'butterflies' ? 1.25 :
+          category === 'birds' ? 0.75 : 0.45;
+
+        object.position.x = base.position.x + Math.sin(t * speed) * radius;
+        object.position.z = base.position.z + Math.cos(t * speed) * radius;
+        object.position.y = base.position.y +
+          Math.sin(t * (aerial ? 2 : 1.5)) * (aerial ? 0.35 : 0.04);
+        object.rotation.y = base.rotationY +
+          Math.atan2(Math.cos(t * speed), -Math.sin(t * speed));
+      }
+    });
+  }
+
   function animate() {
     if (!renderer) return;
 
@@ -721,7 +828,9 @@
       cameraFollow.offset.copy(camera.position.clone().sub(current));
     }
     const delta = clock.getDelta();
+    updateDirectorEnvironmentAnimations(delta);
     objects.forEach(object => object.userData.mixer?.update(delta));
+    updateDirectorJumps(delta);
     if (selectionBox && selected) selectionBox.update();
 
     renderer.render(scene, camera);
@@ -1257,6 +1366,7 @@
       object.userData.editorType = 'model';
       object.userData.editorName = asset.name;
       object.userData.assetId = asset.id;
+      object.userData.directorEnvironmentCategory = detectDirectorEnvironmentCategory(asset.name);
       object.userData.animations = result.animations || [];
 
       if (result.animations?.length) {
@@ -1305,11 +1415,60 @@
   let terrainPointerDown = false;
   function moveSelected(direction, amount = 0.18) {
     if (!selected || selected.userData.locked) return false;
-    const vector = { forward:[0,0,-1], back:[0,0,1], left:[-1,0,0], right:[1,0,0] }[direction];
+
+    const vector = {
+      forward: [0, 0, -1],
+      back: [0, 0, 1],
+      left: [-1, 0, 0],
+      right: [1, 0, 0]
+    }[direction];
+
     if (!vector) return false;
+
     selected.position.x += vector[0] * amount;
     selected.position.z += vector[2] * amount;
-    refreshSelection(); scheduleWorldSave(); return true;
+
+    // Character model forward direction assumed to be local +Z.
+    selected.rotation.y = Math.atan2(vector[0], vector[2]);
+
+    refreshSelection();
+    scheduleWorldSave();
+    return true;
+  }
+
+  function jumpSelected(height = 0.85, duration = 0.72) {
+    if (!selected || selected.userData.locked) return false;
+
+    if (selected.userData.directorJump) return false;
+
+    selected.userData.directorJump = {
+      baseY: selected.position.y,
+      elapsed: 0,
+      duration: Math.max(0.3, duration),
+      height: Math.max(0.2, height)
+    };
+
+    return true;
+  }
+
+  function updateDirectorJumps(delta) {
+    objects.forEach(object => {
+      const jump = object.userData.directorJump;
+      if (!jump) return;
+
+      jump.elapsed += delta;
+
+      const progress = Math.min(1, jump.elapsed / jump.duration);
+      const arc = 4 * jump.height * progress * (1 - progress);
+
+      object.position.y = jump.baseY + arc;
+
+      if (progress >= 1) {
+        object.position.y = jump.baseY;
+        delete object.userData.directorJump;
+        scheduleWorldSave();
+      }
+    });
   }
   function playSelectedAnimation(index = 0, loop = false) {
     if (!selected?.userData.mixer || !selected.userData.animations?.length) return false;
@@ -1322,6 +1481,49 @@
   function stopSelectedAnimation() { if (selected?.userData.mixer) selected.userData.mixer.stopAllAction(); }
   function getCanvas() { return renderer?.domElement || null; }
   function getSelected() { return selected; }
+
+  function setSelectedExpression(expression) {
+    if (!selected) return { ok: false, reason: 'no-selection' };
+
+    const presets = {
+      happy: ['happy', 'smile', 'joy'],
+      sad: ['sad', 'frown', 'sorrow'],
+      angry: ['angry', 'rage', 'mad'],
+      wow: ['surprise', 'surprised', 'wow']
+    };
+
+    const selectedKeys = presets[String(expression || '').toLowerCase()];
+    if (!selectedKeys) return { ok: false, reason: 'unknown-expression' };
+
+    const allExpressionKeys = Object.values(presets).flat();
+    let matched = 0;
+
+    selected.traverse(child => {
+      const dictionary = child.morphTargetDictionary;
+      const influences = child.morphTargetInfluences;
+
+      if (!dictionary || !influences) return;
+
+      for (const [name, index] of Object.entries(dictionary)) {
+        if (index < 0 || index >= influences.length) continue;
+
+        const normalized = name.toLowerCase();
+
+        // Sirf known expression morph targets update karo.
+        // Blink, eye movement aur unrelated morph targets preserve rahenge.
+        if (!allExpressionKeys.some(key => normalized.includes(key))) continue;
+
+        const active = selectedKeys.some(key => normalized.includes(key));
+        influences[index] = active ? 1 : 0;
+
+        if (active) matched++;
+      }
+    });
+
+    return matched
+      ? { ok: true, matched }
+      : { ok: false, reason: 'no-compatible-morph-target' };
+  }
 
   function setTerrainMode(mode) {
     terrainMode = mode;
@@ -1505,10 +1707,37 @@
     loadAssetObject,
     followObject,
     moveSelected,
+    jumpSelected,
     playSelectedAnimation,
     stopSelectedAnimation,
     getCanvas,
     getSelected,
-    flushWorldSave
+    setSelectedExpression,
+    setEnvironmentAnimation,
+    startAllEnvironmentAnimations,
+    duplicateObject,
+    deleteObject,
+    editTransform,
+    flushWorldSave,
+    hasActiveWorld: () => Boolean(activeWorldId),
+    setTimeOfDay(time, shouldSave = true) {
+      const skyPresets = {
+        morning: '#9bc7e8',
+        afternoon: '#72b7ed',
+        evening: '#e99a70',
+        night: '#111b36'
+      };
+
+      if (!Object.prototype.hasOwnProperty.call(skyPresets, time)) {
+        return false;
+      }
+
+      applyEnvironment({
+        time,
+        skyColor: skyPresets[time]
+      }, shouldSave);
+
+      return true;
+    }
   };
 })();

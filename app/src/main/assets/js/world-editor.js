@@ -150,4 +150,10 @@ document.addEventListener('hemanta-refresh-worlds', async () => {
     });
 });
 
+// Public entry point for Manual Director. Uses the same saved-world loader.
+window.HemantaWorldEditor = {
+    open: openWorld,
+    getActive: () => activeWorld
+};
+
 })();
