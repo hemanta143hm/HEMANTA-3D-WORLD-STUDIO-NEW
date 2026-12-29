@@ -122,6 +122,7 @@ aside.controls > section.panel:first-child .world-selector button[data-world] {
           <button type="button" id="textVideoGenerate">✨ Generate Story</button>
           <button type="button" id="textVideoStart">▶ Create Video</button>
           <button type="button" id="textVideoStop" disabled>■ Stop</button>
+          <button type="button" id="textVideoSaveStory">💾 Save Story</button>
         </div>
         <div id="textVideoStatus" role="status">Apni story likhkar Generate Story dabao.</div>
         <ol id="textVideoSceneList"></ol>
@@ -215,7 +216,7 @@ aside.controls > section.panel:first-child .world-selector button[data-world] {
 
 
       </section>
-      <section class="panel"><h2>🎨 Character Studio</h2>
+      <section class="panel" id="characterStudioPanel"><h2>🎨 Character Studio</h2>
         <div style="padding:12px;border:1px solid #456080;border-radius:12px;margin-bottom:12px">
           <h3>✨ Import Anime Human Character</h3>
           <p>Apna rigged 3D GLB/GLTF character upload karo.</p>
@@ -223,23 +224,7 @@ aside.controls > section.panel:first-child .world-selector button[data-world] {
           <button id="importCharacter" class="wide">📂 Import 3D Character</button>
           <p id="modelStatus" class="message">No external character loaded.</p>
 
-          <div style="padding:12px;border:1px solid #456080;border-radius:12px;margin:12px 0">
-            <h3>Google Drive Character Library</h3>
-            <p>Save and reuse your GLB / GLTF characters.</p>
-            <div class="row">
-              <button id="driveConnect">Connect Google Drive</button>
-              <button id="driveUpload" disabled>Save Character</button>
-            </div>
-            <div class="row">
-              <button id="driveRefresh" disabled>Refresh Library</button>
-              <button id="driveLoad" disabled>Load Selected</button>
-              <button id="driveDelete" disabled>Delete</button>
-            </div>
-            <select id="driveCharacters" style="width:100%;margin-top:8px">
-              <option value="">Connect Google Drive first</option>
-            </select>
-            <p id="driveStatus">Google Drive not connected.</p>
-          </div>
+
 
           <p>Note: Walking, dancing, clapping jaise actions ke liye model ke andar animation clips hone chahiye.</p>
         </div>

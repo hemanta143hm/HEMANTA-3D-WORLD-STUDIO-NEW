@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#0a0e18"><title>HEMANTA 3D WORLD STUDIO</title><link rel="stylesheet" href="styles.css"></head>
 <body><div class="app-shell">
 <aside class="sidebar" id="sidebar"><div class="brand"><div class="brand-mark">H</div><div><b>HEMANTA</b><small>3D WORLD STUDIO</small></div></div><nav id="nav">
-<button class="nav-item active" data-page="dashboard">⌂ <span>Dashboard</span></button><button class="nav-item" data-page="assets">▦ <span>Asset Library</span></button><button class="nav-item" data-page="worlds">◈ <span>My Worlds</span></button><button class="nav-item" data-page="characters">♟ <span>Characters</span></button><button class="nav-item" data-page="vehicles">▰ <span>Vehicles</span></button><button class="nav-item" data-page="animation">✧ <span>Animation Studio</span></button><button class="nav-item" data-page="ai">✦ <span>AI Video Studio</span></button><button class="nav-item" data-page="manual">▶ <span>Manual Director</span></button><button class="nav-item" data-page="settings">⚙ <span>Settings</span></button></nav><div class="sidebar-foot">MILESTONE 1 · FOUNDATION</div></aside>
+<button class="nav-item active" data-page="dashboard">⌂ <span>Dashboard</span></button><button class="nav-item" data-page="assets">▦ <span>Asset Library</span></button><button class="nav-item" data-page="worlds">◈ <span>My Worlds</span></button><button class="nav-item" data-page="vehicles">▰ <span>Vehicles</span></button><button class="nav-item" data-page="animation">✧ <span>Animation Studio</span></button><button class="nav-item" data-page="ai">✦ <span>AI Video Studio</span></button><button class="nav-item" data-page="manual">▶ <span>Manual Director</span></button><button class="nav-item" data-page="library">▣ <span>My Projects</span></button><button class="nav-item" data-page="settings">⚙ <span>Settings</span></button></nav><div class="sidebar-foot">MILESTONE 1 · FOUNDATION</div></aside>
 <main class="main"><header class="topbar"><button class="icon-btn mobile-menu" id="menuBtn">☰</button><div><div class="eyebrow">CREATIVE WORKSPACE</div><h1 id="pageTitle">Dashboard</h1></div><div class="top-actions"><span class="offline-pill"><i></i> Local workspace</span><button class="primary small" id="newProject">＋ New Project</button></div></header>
 <section class="page active" id="page-dashboard"><div class="hero"><div><span class="eyebrow">YOUR 3D CREATION SPACE</span><h2>Build worlds.<br><em>Create stories.</em></h2><p>Import your own 3D assets, organize projects and prepare scenes for animation.</p><button class="primary" data-go="assets">Open Asset Library <b>→</b></button></div><div class="hero-art"><div class="orb orb-a"></div><div class="orb orb-b"></div><div class="hero-cube">◆</div><div class="art-caption">WORLD STUDIO / 001</div></div></div>
 <div class="section-head"><div><span class="eyebrow">WORKSPACE</span><h2>Studio modules</h2></div><span class="muted">Choose where to work</span></div><div class="module-grid">
@@ -200,7 +200,125 @@
     </div>
 </div>
 </section>
-<section class="page" id="page-characters"><div class="page-intro"><div><span class="eyebrow">CHARACTER COLLECTION</span><h2>Character Studio</h2><p>Approve imported characters, load them into the active world and play available GLTF animations.</p></div><button class="secondary" data-go="assets">＋ Import character</button></div><div class="studio-toolbar"><input id="characterSearch" class="search" placeholder="Search characters"><select id="characterFilter"><option value="all">All characters</option><option value="approved">Approved only</option><option value="draft">Draft only</option></select></div><div id="characterList" class="studio-list"></div><div class="settings-card"><h3>Character actions</h3><div class="studio-form-grid"><label>Character<select id="characterActionAsset"><option value="">Choose character</option></select></label><label>Animation<select id="characterClip"><option value="0">First available animation</option></select></label></div><div class="action-row"><button class="primary" id="loadCharacterWorld">Load into active world</button><button class="secondary" id="playCharacterAnimation">Play animation</button><button class="secondary" id="stopCharacterAnimation">Stop</button></div><p class="hint">Skeletal playback works only when the imported GLB contains animation clips. Rig retargeting and facial capture require compatible rigs and are not automatic.</p></div></section>
+
+<section class="page character-editor-page" id="page-characters">
+ <div class="character-editor-topbar">
+  <div class="character-editor-brand">
+   <span class="eyebrow">HEMANTA 3D WORLD STUDIO</span>
+   <h2>Character Library</h2>
+  </div>
+  <div class="character-editor-tools">
+   <button class="secondary" id="clManagerToggle">♟ Characters</button>
+   <button class="secondary" id="clImportButton">＋ Import 3D</button>
+   <button class="secondary" id="clFrame">⌖ Frame</button>
+  </div>
+ </div>
+
+ <div class="cl-workspace">
+  <div class="cl-stage-column">
+   <div class="cl-stage" id="clStage">
+    <div class="cl-stage-loading" id="clLoading">Preparing 3D Character Studio…</div>
+    <div class="cl-stage-caption">
+     <strong id="clCharacterName">Aarav</strong>
+     <span id="clStageStatus">3D Editor</span>
+    </div>
+    <div class="cl-stage-tools">
+     <button data-cl-mode="translate" title="Move">↔</button>
+     <button data-cl-mode="rotate" title="Rotate">⟳</button>
+     <button data-cl-mode="scale" title="Scale">⤢</button>
+     <button id="clTransformToggle" title="Transform controls">✥</button>
+    </div>
+   </div>
+
+   <div class="cl-timeline">
+    <div class="cl-timeline-head">
+     <div><span class="eyebrow">ANIMATION TIMELINE</span><strong>Keyframe Editor</strong></div>
+     <div class="cl-transport">
+      <button id="clStop">■</button>
+      <button id="clPlay">▶</button>
+      <button id="clAddKey" class="primary">＋ Keyframe</button>
+     </div>
+    </div>
+    <div class="cl-clip-row">
+     <input id="clClipName" value="My Animation" placeholder="Animation clip name">
+     <button id="clSaveClip" class="primary">Save Clip</button>
+     <select id="clSavedClips"><option value="">Saved clips</option></select>
+     <button id="clSendToDirector" type="button">Use in Manual Director</button>
+    </div>
+    <section class="cl-ai-panel">
+     <div class="cl-ai-heading">
+      <div>
+       <span class="eyebrow">GEMINI POWERED MOTION</span>
+       <strong>AI Animation Director</strong>
+       <small>Character select karo aur natural language mein animation batao.</small>
+      </div>
+      <span class="cl-ai-tag">AI</span>
+     </div>
+     <textarea id="clAiPrompt" rows="3" placeholder="Example: Character ko natural walking karwao, phir ruk kar right hand se wave kare. Body balance aur foot movement realistic rakho."></textarea>
+     <div class="cl-ai-actions">
+      <button id="clAiGenerate" class="primary" type="button">✦ Generate Animation</button>
+      <span id="clAiStatus" role="status">Ready — character select karo.</span>
+     </div>
+    </section>
+    <div class="cl-time-row">
+     <span id="clTimeLabel">0.0s</span>
+     <input type="range" id="clTimeline" min="0" max="10" step="0.1" value="0">
+     <span>10s</span>
+    </div>
+    <div class="cl-key-track" id="clKeyTrack">
+     <span>No keyframes yet — move a body part and add a keyframe.</span>
+    </div>
+   </div>
+  </div>
+
+  <aside class="cl-manager" id="clManager">
+   <div class="cl-panel-head">
+    <div><span class="eyebrow">CHARACTER MANAGER</span><h3>Characters</h3></div>
+    <button id="clManagerClose">×</button>
+   </div>
+   <input id="clSearch" class="search" placeholder="Search characters…">
+   <div class="cl-character-list" id="clCharacterList"></div>
+  </aside>
+ </div>
+
+ <div class="cl-properties">
+  <div class="cl-property-section">
+   <span class="eyebrow">SELECTED OBJECT</span>
+   <select id="clBodyPart">
+    <option value="root">Full Character</option>
+    <option value="body">Body</option>
+    <option value="head">Head</option>
+    <option value="arms">Left Arm</option>
+    <option value="arms2">Right Arm</option>
+    <option value="elbows">Left Forearm</option>
+    <option value="elbows2">Right Forearm</option>
+    <option value="wrists">Left Hand</option>
+    <option value="wrists2">Right Hand</option>
+    <option value="legs">Left Leg</option>
+    <option value="legs2">Right Leg</option>
+    <option value="knees">Left Lower Leg</option>
+    <option value="knees2">Right Lower Leg</option>
+    <option value="ankles">Left Foot</option>
+    <option value="ankles2">Right Foot</option>
+   </select>
+  </div>
+  <div class="cl-property-section">
+   <span class="eyebrow">TRANSFORM</span>
+   <div class="cl-transform-buttons">
+    <button data-cl-mode="translate">Move</button>
+    <button data-cl-mode="rotate">Rotate</button>
+    <button data-cl-mode="scale">Scale</button>
+   </div>
+  </div>
+  <div class="cl-property-section">
+   <span class="eyebrow">ANIMATION</span>
+   <span id="clKeyCount">0 keyframes</span>
+   <span id="clClipStatus">Unsaved animation</span>
+  </div>
+ </div>
+ <input id="clFileInput" type="file" accept=".glb,.gltf,.bin,.png,.jpg,.jpeg" multiple hidden>
+</section>
+
 <section class="page" id="page-vehicles"><div class="page-intro"><div><span class="eyebrow">VEHICLE COLLECTION</span><h2>Vehicle Studio</h2><p>Configure an imported vehicle and control it in the active 3D world.</p></div><button class="secondary" data-go="assets">＋ Import vehicle</button></div><div id="vehicleList" class="studio-list"></div><div class="settings-card vehicle-config"><h3>Vehicle setup profile</h3><label>Selected vehicle<select id="vehicleAsset"><option value="">Choose a vehicle asset</option></select></label><div class="studio-form-grid"><label>Wheel count<input id="vehicleWheels" type="number" min="0" max="24" value="4"></label><label>Max speed (km/h)<input id="vehicleSpeed" type="number" min="1" max="500" value="60"></label><label>Steering type<select id="vehicleSteering"><option value="front">Front wheel</option><option value="all">All wheel</option><option value="none">No steering</option></select></label><label>Drive type<select id="vehicleDrive"><option>Front wheel drive</option><option>Rear wheel drive</option><option>All wheel drive</option><option>Not configured</option></select></label></div><button class="primary" id="saveVehicleProfile">Save vehicle profile</button><div class="action-row"><button class="secondary" id="spawnVehicle">Load vehicle into world</button><button class="secondary" id="vehicleForward">Accelerate ▲</button><button class="secondary" id="vehicleReverse">Reverse ▼</button><button class="secondary" id="vehicleLeft">Steer ◀</button><button class="secondary" id="vehicleRight">Steer ▶</button><button class="secondary" id="vehicleStop">Brake / Stop</button></div><p class="hint">This is a lightweight arcade transform controller, not a full wheel/suspension physics simulation. Vehicle models should be oriented forward along their local +Z axis.</p></div></section>
 <section class="page" id="page-animation"><div class="page-intro"><div><span class="eyebrow">CHARACTER PERFORMANCE</span><h2>Animation Studio</h2><p>Build, save and play a timeline using available animations in imported GLB characters.</p></div></div><div class="settings-card"><div class="studio-form-grid"><label>Character<select id="timelineCharacter"><option value="">No character selected</option></select></label><label>Action<select id="timelineAction"><option>Idle</option><option>Walk</option><option>Run</option><option>Jump</option><option>Sit</option><option>Talk</option><option>Dance</option><option>Wave</option><option>Eat</option><option>Sleep</option><option>Swim</option><option>Drive</option><option>Custom</option></select></label><label>Duration (seconds)<input id="timelineDuration" type="number" min="0.1" max="600" step="0.1" value="3"></label><label>Repeat<select id="timelineRepeat"><option value="1">Once</option><option value="2">2 times</option><option value="3">3 times</option><option value="loop">Loop</option></select></label></div><button class="primary" id="addTimelineAction">＋ Add to timeline</button><div class="action-row"><button class="secondary" id="playTimeline">▶ Play timeline</button><button class="secondary" id="stopTimeline">■ Stop playback</button><button class="secondary" id="clearTimeline">Clear timeline</button></div><div class="section-head"><div><span class="eyebrow">SEQUENCE</span><h2>Action Timeline</h2></div></div><div id="timelineList" class="timeline-list"></div><p class="hint">Timeline rows are scheduled sequentially. A matching GLTF clip name is used when available; otherwise the scene plan remains editable without inventing animation data.</p></div></section>
 <section class="page" id="page-ai"><div class="page-intro"><div><span class="eyebrow">STORY TO SCREEN</span><h2>AI Video Studio</h2><p>Build an editable scene plan from a story. This offline build does not call a cloud AI service.</p></div></div><div class="settings-card"><div class="action-row"><button class="secondary" id="geminiManageKey">Configure Gemini API Key</button></div><label>Story / script<textarea id="storyInput" rows="7" placeholder="Yahan apni kahani likho. Har paragraph ko alag scene me plan kiya jayega..."></textarea></label><div class="studio-form-grid"><label>Video format<select id="storyFormat"><option value="9:16">Portrait 9:16 (Shorts)</option><option value="16:9">Landscape 16:9 (YouTube)</option></select></label><label>Scene duration (seconds)<input id="storySceneDuration" type="number" min="2" max="60" value="8"></label></div><button class="primary" id="buildStoryboard">Build editable storyboard</button><div id="storyboardList" class="storyboard-list"></div><div class="action-row"><button class="secondary" id="storyToDirector">Send storyboard to Director</button></div><p class="hint">Online generative AI, Hindi voice generation and API integration need a separately configured secure backend/API key. No key is embedded in this app.</p></div></section>
@@ -503,6 +621,20 @@
     </div>
   </div>
 </section>
+
+<section class="page" id="page-library">
+  <div class="page-intro">
+    <div><span class="eyebrow">YOUR CREATION COLLECTION</span>
+      <h2>My Projects</h2>
+      <p>Saved stories and recorded films. Open, play, rename or delete them.</p>
+    </div>
+    <button class="secondary" id="refreshProjectLibrary">↻ Refresh</button>
+  </div>
+  <div class="section-head"><div><span class="eyebrow">AI DIRECTOR</span><h2>Saved Stories</h2></div></div>
+  <div class="asset-grid" id="savedStoryGrid"><div class="empty-state">No saved stories yet.</div></div>
+  <div class="section-head"><div><span class="eyebrow">VIDEO COLLECTION</span><h2>Saved Films</h2></div></div>
+  <div class="asset-grid" id="savedFilmGrid"><div class="empty-state">No saved films yet.</div></div>
+</section>
 <section class="page" id="page-settings"><div class="page-intro"><div><span class="eyebrow">DEVICE PREFERENCES</span><h2>Settings & Backup</h2><p>Manage graphics quality and full local workspace backups.</p></div></div><div class="settings-card"><label>Graphics quality<select id="graphics"><option value="adaptive">Adaptive (recommended)</option><option value="low">Low – mobile performance</option><option value="medium">Medium</option><option value="high">High – capable devices</option></select></label><label>Workspace storage<select disabled><option>Local device storage</option></select></label><div class="action-row"><button class="primary" id="exportBackup">Export FULL backup (JSON)</button><label class="secondary upload-btn">Restore backup<input id="importBackup" type="file" accept=".json,application/json" hidden></label></div><p class="hint">Full JSON backup includes project records and imported binary assets encoded inside the file. Large asset libraries create large backup files; keep a copy outside the app.</p></div></section>
 
 <div class="gemini-overlay" id="geminiSetupOverlay" hidden>
@@ -532,4 +664,6 @@
 <script src="js/viewport.js"></script>
 <script src="js/studio-modules.js"></script>
 <script src="js/studio-runtime.js"></script>
+<script src="js/character-library-builder.js"></script>
+<script src="js/character-library.js"></script>
 </body></html>

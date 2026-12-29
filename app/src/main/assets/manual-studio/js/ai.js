@@ -1,4 +1,4 @@
-const $=id=>document.getElementById(id), S=()=>window.studio, A=window.Android;
+const $=id=>document.getElementById(id), S=()=>window.studio, A=window.HemantaNative;
 const POLICE_STATION_LOCATION_GUIDE="For police stories use police map locations: station_entrance, reception, inspector_cabin, investigation_room, interrogation_room, lockup, second_lockup, evidence_room, cctv_control, staff_room, police_parking, police_motorcycles, visitor_waiting, campus_gate. Keep scene action consistent with the selected location.";
 const HOSPITAL_LOCATION_GUIDE="For hospital stories use hospital map locations: emergency, reception, waiting_area, opd, icu, operation_theatre, general_ward, pharmacy, laboratory, ambulance_bay, campus_gate. Match medical actions to the selected room and use doctors, nurses, patients and ambulance staff appropriately.";
 const AIRPORT_LOCATION_GUIDE="For airport stories use airport locations: terminal_entrance, check_in, security, immigration, departure_lounge, boarding_gate, arrival_hall, baggage_claim, runway, airplane, control_tower, airport_bus, taxiway. Create connected scenes for check-in, security, boarding, takeoff, aerial flight and landing. Use airplane and runway scenes for cinematic flight shots. The airport aircraft has an animated taxi, takeoff, cruise and landing cycle. Use realistic airport staff, pilots, cabin crew and passengers. Keep airport scene coordinates in the airport map area.";
@@ -81,6 +81,7 @@ AUTONOMOUS AI MOVIE DIRECTOR MODE:
 
 const ACTIONS=['idle','walk','run','dance','jump','wave','talk','laugh','clap','cheer','bow','think','sneak','sleep','spin','eat','drink','hold','hug'];
 let scenes=[],playing=false,prompt_='',generating=false,generationStop=false,plannedTotal=0;
+let currentSavedStoryId = null;
 const preview=document.createElement('button');preview.textContent='👁 Preview';
 if(A)$('textVideoStart').before(preview);
 const status=t=>$('textVideoStatus').textContent=t;
@@ -89,7 +90,7 @@ window.onGemini=(id,ok,text)=>{const p=pending[id];delete pending[id];p&&(ok?p[0
 const ask=p=>new Promise((ok,no)=>{if(!A)return no(new Error('Gemini sirf Android app mein chalta hai.'));window.refreshEpisodeGuide?.();const id=++seq;pending[id]=[ok,no];A.gemini(id,p+(window.EPISODE_GUIDE||''))});
 const rules=()=>`Return ONLY JSON {"scenes":[{"title":"","world":"","seconds":8,"camera":"wide|close|orbit|low|high|tracking|over_shoulder|dramatic|reveal","actors":[{"id":0,"x":0,"z":0,"toX":0,"toZ":0,"action":"","emotion":"happy|sad|angry|surprised"}],"lines":[{"id":0,"text":"Hindi in Devanagari"}],"shots":[{"at":0,"angle":0,"height":10,"distance":24,"on":null},{"at":0.5,"angle":90,"height":7,"distance":12,"on":0}]}]}.
 world is one of ${WORLDS}
-${NEW_VILLAGE_LOCATION_GUIDE} ${FARM_LOCATION_GUIDE} ${RESTAURANT_HOTEL_LOCATION_GUIDE} ${RAILWAY_JUNCTION_LOCATION_GUIDE} ${TEMPLE_FAIR_LOCATION_GUIDE} ${ZOO_LOCATION_GUIDE} ${RAILWAY_CROSSING_LOCATION_GUIDE} ${SHOPPING_STREET_LOCATION_GUIDE} ${TRANSPORT_LOCATION_GUIDE} ${SPORTS_LOCATION_GUIDE} ${MUSEUM_LOCATION_GUIDE} ${CONSTRUCTION_LOCATION_GUIDE} ${FIRE_RESCUE_LOCATION_GUIDE} ${METRO_CITY_LOCATION_GUIDE} ${COLLEGE_LOCATION_GUIDE} ${SHOPPING_MALL_LOCATION_GUIDE} ${WEDDING_LOCATION_GUIDE} ${AMUSEMENT_PARK_LOCATION_GUIDE} ${POLICE_STATION_LOCATION_GUIDE} ${HOSPITAL_LOCATION_GUIDE} ${RAILWAY_LOCATION_GUIDE} ${AIRPORT_LOCATION_GUIDE}. AIRPORT FLIGHT DIRECTOR: Plan a connected airport journey: terminal check-in, security, departure lounge, boarding gate, aircraft boarding, runway taxi, takeoff, aerial flight and landing. Vary camera modes for runway wide shots, cockpit close-ups, cabin conversations, window views and aerial tracking. Do not claim characters are seated unless a supported seated pose is implemented. FOREST LOCATIONS: waterfall (0,-30), river (0,-12), bridge (0,-12), cave (28,-30), trail (0,18), ranger hut (-34,34), campsite (19,34), deer (-25,22), rabbits (26,20). Use forest for jungle and wildlife stories. action is one of ${ACTIONS}. x,z,toX,toZ must stay in sensible playable areas near the named locations; keep actors at least 8 apart except hug pairs: create two actors with action hug, positioned 1.3 units apart and facing each other. Use only these character ids: ${S().heroes.map((h,i)=>i+'='+(h.name||'Hero '+(i+1))).join('; ')}${S().imported?'; "imported"=user ka imported model (id string)':''}. Max 4 actors per scene. No other features exist.`;
+${NEW_VILLAGE_LOCATION_GUIDE} ${FARM_LOCATION_GUIDE} ${RESTAURANT_HOTEL_LOCATION_GUIDE} ${RAILWAY_JUNCTION_LOCATION_GUIDE} ${TEMPLE_FAIR_LOCATION_GUIDE} ${ZOO_LOCATION_GUIDE} ${RAILWAY_CROSSING_LOCATION_GUIDE} ${SHOPPING_STREET_LOCATION_GUIDE} ${TRANSPORT_LOCATION_GUIDE} ${SPORTS_LOCATION_GUIDE} ${MUSEUM_LOCATION_GUIDE} ${CONSTRUCTION_LOCATION_GUIDE} ${FIRE_RESCUE_LOCATION_GUIDE} ${METRO_CITY_LOCATION_GUIDE} ${COLLEGE_LOCATION_GUIDE} ${SHOPPING_MALL_LOCATION_GUIDE} ${WEDDING_LOCATION_GUIDE} ${AMUSEMENT_PARK_LOCATION_GUIDE} ${POLICE_STATION_LOCATION_GUIDE} ${HOSPITAL_LOCATION_GUIDE} ${RAILWAY_LOCATION_GUIDE} ${AIRPORT_LOCATION_GUIDE}. AIRPORT FLIGHT DIRECTOR: Plan a connected airport journey: terminal check-in, security, departure lounge, boarding gate, aircraft boarding, runway taxi, takeoff, aerial flight and landing. Vary camera modes for runway wide shots, cockpit close-ups, cabin conversations, window views and aerial tracking. Do not claim characters are seated unless a supported seated pose is implemented. FOREST LOCATIONS: waterfall (0,-30), river (0,-12), bridge (0,-12), cave (28,-30), trail (0,18), ranger hut (-34,34), campsite (19,34), deer (-25,22), rabbits (26,20). Use forest for jungle and wildlife stories. action is one of ${ACTIONS}. x,z,toX,toZ must stay in sensible playable areas near the named locations; keep actors at least 8 apart except hug pairs: create two actors with action hug, positioned 1.3 units apart and facing each other. Use only these character ids: ${S().heroes.map((h,i)=>({h,i})).filter(x=>x.h.enabled!==false).map(x=>x.i+'='+(x.h.name||'Hero '+(x.i+1))).join('; ')}${S().imported?'; "imported"=user ka imported model (id string)':''}. Max 4 actors per scene. No other features exist.`;
 
 
 const cleanJSON=t=>{if(typeof t!=='string')throw new Error('AI response text nahi hai.');let v=t.replace(/```(?:json)?/gi,'').trim();const a=v.indexOf('{'),b=v.lastIndexOf('}');if(a<0||b<a)throw new Error('AI ne valid JSON nahi diya.');v=v.slice(a,b+1).replace(/,\s*([}\]])/g,'$1');return JSON.parse(v)};
@@ -149,6 +150,7 @@ async function make(){
   prompt_=requestedPrompt;
   scenes=[];
   plannedTotal=0;
+  currentSavedStoryId=null;
   render();
  }
  generationStop=false;
@@ -217,10 +219,10 @@ async function make(){
 }
 const frames=(ms,step)=>new Promise(done=>{const t0=performance.now();(function f(n){const k=Math.min(1,(n-t0)/ms);if(!playing||k>=1)return done();step(k);requestAnimationFrame(f)})(t0)});
 async function runScene(s){const st=S(),[w,inside]=s.world.split('_');st.setWorld(w);if(inside)(w==='horror'?st.enterHorrorInterior:st.enterSchoolInterior)();
- const cast=s.actors.filter(a=>st.heroes[a.id]),ids=cast.map(a=>a.id);
+ const cast=s.actors.filter(a=>st.heroes[a.id]&&st.heroes[a.id].enabled!==false),ids=cast.map(a=>a.id);
  const ext=st.imported&&s.actors.find(a=>a.id==='imported');st.importedOn=false;if(st.imported)st.imported.visible=!!ext;let extAct='';
  const extPlay=x=>{if(x!==extAct){extAct=x;st.importedOn=true;st.action(x);st.importedOn=false}};
- st.heroes.forEach((h,i)=>{if(h.onMap&&!ids.includes(i))st.removeHeroFromMap(i)});
+ st.heroes.forEach((h,i)=>{if(h.onMap&&(!ids.includes(i)||h.enabled===false))st.removeHeroFromMap(i)});
  for(const a of cast){
   st.addHeroToMap(a.id);
   st.selectHero(a.id);
@@ -311,4 +313,39 @@ if(A)addEventListener('click',e=>{const id=e.target.closest?.('button')?.id;
   if(playing){playing=false;speechSynthesis.cancel()}
  }},true);
 
+
+window.loadSavedStory = saved => {
+ if (!saved || !Array.isArray(saved.scenes)) return;
+ currentSavedStoryId = saved.id || null;
+ scenes = JSON.parse(JSON.stringify(saved.scenes));
+ prompt_ = saved.prompt || '';
+ plannedTotal = saved.plannedTotal || scenes.length;
+ const input = $('textVideoPrompt');
+ if (input) input.value = prompt_;
+ render();
+ status(`Saved story opened: ${scenes.length} scenes. Edit or continue your story.`);
+};
+const saveStoryButton = $('textVideoSaveStory');
+if (saveStoryButton) saveStoryButton.addEventListener('click', async () => {
+ try {
+  if (!scenes.length) return status('Pehle Generate Story karo.');
+  const parentLibrary = window.parent?.HemantaProjectLibrary;
+  if (!parentLibrary?.saveStory) return status('Project Library connection available nahi hai.');
+  saveStoryButton.disabled = true;
+  const name = prompt('Story ka naam:', prompt_?.slice(0, 48) || 'My AI Story');
+  if (!name?.trim()) return;
+  currentSavedStoryId = await parentLibrary.saveStory({
+   id: currentSavedStoryId,
+   name: name.trim(),
+   prompt: prompt_,
+   scenes: JSON.parse(JSON.stringify(scenes)),
+   plannedTotal
+  });
+  status('Story permanently My Projects mein save ho gayi.');
+ } catch (error) {
+  status('Story save failed: ' + error.message);
+ } finally {
+  saveStoryButton.disabled = false;
+ }
+});
 window.getScenes=()=>scenes;

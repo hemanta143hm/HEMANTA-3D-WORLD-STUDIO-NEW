@@ -889,3 +889,8 @@ footer{text-align:center}
     font-size:11px !important;
   }
 }
+
+/* Character Studio hidden from Manual Director */
+#characterStudioPanel {
+  display: none !important;
+}

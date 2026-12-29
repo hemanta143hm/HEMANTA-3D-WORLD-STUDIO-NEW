@@ -1,0 +1,136 @@
+(() => {
+ "use strict";
+ const $ = id => document.getElementById(id);
+ const frame = $("originalManualStudioFrame");
+ const host = $("characterPreviewHost");
+ const manual = $("page-manual");
+ if (!frame || !host || !manual) return;
+
+ let selected = 0;
+ let lastPage = "manual";
+ const actions = ["idle","walk","run","jump","dance","wave","talk","clap","cheer","bow","laugh"];
+
+ function studio(){ return frame.contentWindow && frame.contentWindow.studio; }
+ function characters(){ return studio()?.heroes || []; }
+ function enabled(h){ return h && h.enabled !== false; }
+
+ function open(page){
+  if(page === "characters"){
+   if(frame.parentElement !== host) host.appendChild(frame);
+   frame.style.height = "100%";
+   frame.style.minHeight = "260px";
+   frame.style.maxHeight = "none";
+   lastPage = page;
+   render();
+  } else if(frame.parentElement !== manual){
+   manual.insertBefore(frame, manual.firstChild);
+   frame.style.height = "calc(100vh - 110px)";
+   frame.style.minHeight = "620px";
+   frame.style.maxHeight = "";
+  }
+ }
+
+ function render(){
+  const list = $("characterManagerList");
+  const target = $("characterAnimationTarget");
+  if(!list || !target) return;
+  const all = characters();
+  const q = ($("characterLibrarySearch")?.value || "").trim().toLowerCase();
+  list.innerHTML = "";
+  target.innerHTML = "";
+  let count = 0;
+
+  all.forEach((h,i)=>{
+   const name = h.name || ("Character "+(i+1));
+   const isOn = enabled(h);
+   const opt = document.createElement("option");
+   opt.value = String(i);
+   opt.textContent = name + (isOn ? "" : " (Disabled)");
+   opt.disabled = !isOn;
+   target.appendChild(opt);
+
+   if(q && !name.toLowerCase().includes(q)) return;
+   count++;
+   const card = document.createElement("div");
+   card.className = "character-manager-item" + (i===selected ? " selected" : "") + (!isOn ? " is-disabled" : "");
+   const info = document.createElement("div");
+   info.className = "character-manager-info";
+   const title = document.createElement("strong");
+   title.textContent = name;
+   const meta = document.createElement("small");
+   meta.textContent = (h.isImported ? "Imported character" : "Original character") + " · " + (isOn ? (h.onMap ? "On map" : "Enabled") : "Disabled");
+   info.append(title,meta);
+   const buttons = document.createElement("div");
+   buttons.className = "character-manager-buttons";
+   const view = document.createElement("button");
+   view.className = "secondary";
+   view.textContent = "View";
+   view.disabled = !isOn;
+   view.dataset.view = String(i);
+   const toggle = document.createElement("button");
+   toggle.className = isOn ? "secondary" : "primary";
+   toggle.textContent = isOn ? "Disable" : "Enable";
+   toggle.dataset.toggle = String(i);
+   buttons.append(view,toggle);
+   card.append(info,buttons);
+   list.appendChild(card);
+  });
+
+  $("characterCount").textContent = all.length + " characters · " + all.filter(enabled).length + " enabled";
+  if(target.options.length){
+   if(!enabled(all[selected])) selected = all.findIndex(enabled);
+   target.value = String(selected >= 0 ? selected : target.options[0].value);
+  }
+  $("characterPreviewName").textContent = all[selected]?.name || "Character Preview";
+  $("characterPreviewStatus").textContent = studio() ? "Live Studio connected" : "Studio loading…";
+ }
+
+ function viewCharacter(i){
+  const s=studio(), h=characters()[i];
+  if(!s || !enabled(h)) return;
+  selected=i;
+  s.addHeroToMap(i);
+  s.selectHero(i);
+  $("characterPreviewName").textContent=h.name || ("Character "+(i+1));
+  render();
+ }
+
+ $("characterImportButton")?.addEventListener("click",()=>{
+  const doc=frame.contentDocument;
+  doc?.getElementById("importCharacter")?.click();
+ });
+ $("characterManagerList")?.addEventListener("click",e=>{
+  const view=e.target.closest("[data-view]");
+  const toggle=e.target.closest("[data-toggle]");
+  if(view) viewCharacter(Number(view.dataset.view));
+  if(toggle){
+   const i=Number(toggle.dataset.toggle), h=characters()[i], s=studio();
+   if(!s || !h) return;
+   s.setCharacterEnabled(i,!enabled(h));
+   if(!enabled(h) && selected===i) selected=characters().findIndex(enabled);
+   render();
+  }
+ });
+ $("characterLibrarySearch")?.addEventListener("input",render);
+ $("characterAddToWorld")?.addEventListener("click",()=>viewCharacter(selected));
+ $("characterPlay")?.addEventListener("click",()=>{
+  const s=studio(),h=characters()[selected];
+  if(s&&enabled(h)){s.addHeroToMap(selected);s.selectHero(selected);s.action($("characterAnimationChoice").value);}
+ });
+ $("characterStop")?.addEventListener("click",()=>{
+  const s=studio(),h=characters()[selected];
+  if(s&&enabled(h)){s.selectHero(selected);s.action("idle");}
+ });
+ $("characterAssignAnimation")?.addEventListener("click",()=>{
+  const i=Number($("characterAnimationTarget").value),s=studio(),h=characters()[i];
+  if(s&&enabled(h)){selected=i;s.addHeroToMap(i);s.selectHero(i);s.action($("characterAnimationChoice").value);render();}
+ });
+ $("characterStopAnimation")?.addEventListener("click",()=>{
+  const i=Number($("characterAnimationTarget").value),s=studio(),h=characters()[i];
+  if(s&&enabled(h)){s.selectHero(i);s.action("idle");}
+ });
+
+ frame.addEventListener("load",()=>setTimeout(render,500));
+ setTimeout(render,800);
+ window.HemantaCharacterLibrary={open,render};
+})();

@@ -13,6 +13,7 @@ const titles = {
     animation: 'Animation Studio',
     ai: 'AI Video Studio',
     manual: 'Manual Director',
+    library: 'My Projects',
     settings: 'Settings'
 };
 
@@ -43,6 +44,8 @@ function go(page) {
     if (page === 'assets') renderAssets();
     if (page === 'worlds') renderWorlds();
     if (page === 'dashboard') renderRecent();
+    if (page === 'library') renderProjectLibrary();
+    window.HemantaCharacterLibrary?.open(page);
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -225,6 +228,223 @@ async function renderWorlds() {
         grid.append(card);
     });
 }
+
+
+function projectLibraryToast(message) {
+    const el = $('#toast');
+    if (!el) return;
+    el.textContent = message;
+    el.classList.add('show');
+    setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+async function renderProjectLibrary() {
+    const storiesGrid = $('#savedStoryGrid');
+    const filmsGrid = $('#savedFilmGrid');
+    if (!storiesGrid || !filmsGrid) return;
+
+    const projects = (await all('projects'))
+        .filter(x => x.kind === 'library:story')
+        .sort((x,y) => (y.updatedAt || y.createdAt || 0) - (x.updatedAt || x.createdAt || 0));
+    const films = (await all('assets'))
+        .filter(x => x.category === 'Films' && x.blob)
+        .sort((x,y) => (y.addedAt || 0) - (x.addedAt || 0));
+
+    storiesGrid.replaceChildren();
+    filmsGrid.replaceChildren();
+
+    if (!projects.length) {
+        const empty = document.createElement('div');
+        empty.className = 'empty-state';
+        empty.textContent = 'No saved stories yet. Generate a story in Manual Director and tap Save Story.';
+        storiesGrid.append(empty);
+    }
+
+    for (const story of projects) {
+        const card = document.createElement('article');
+        card.className = 'asset-card';
+        const title = document.createElement('h3');
+        title.textContent = story.name || 'Untitled Story';
+        const info = document.createElement('small');
+        info.textContent = `${(story.scenes || []).length} scenes · Updated ${new Date(story.updatedAt || story.createdAt || Date.now()).toLocaleString()}`;
+        const desc = document.createElement('p');
+        desc.className = 'hint';
+        desc.textContent = story.prompt || 'Saved AI Director story';
+        const actions = document.createElement('div');
+        actions.className = 'asset-actions';
+
+        const open = document.createElement('button');
+        open.textContent = 'View / Edit';
+        open.addEventListener('click', () => openSavedStory(story.id));
+
+        const rename = document.createElement('button');
+        rename.textContent = 'Rename';
+        rename.addEventListener('click', async () => {
+            const name = prompt('Story ka naya naam:', story.name || 'Untitled Story');
+            if (!name?.trim()) return;
+            story.name = name.trim();
+            story.updatedAt = Date.now();
+            await put('projects', story);
+            renderProjectLibrary();
+        });
+
+        const del = document.createElement('button');
+        del.textContent = 'Delete';
+        del.addEventListener('click', async () => {
+            if (!confirm(`Delete story "${story.name}"?`)) return;
+            await remove('projects', story.id);
+            renderProjectLibrary();
+            projectLibraryToast('Story deleted');
+        });
+        actions.append(open, rename, del);
+        card.append(title, info, desc, actions);
+        storiesGrid.append(card);
+    }
+
+    if (!films.length) {
+        const empty = document.createElement('div');
+        empty.className = 'empty-state';
+        empty.textContent = 'No saved films yet. Record a video in Manual Director to save it here.';
+        filmsGrid.append(empty);
+    }
+
+    for (const film of films) {
+        const card = document.createElement('article');
+        card.className = 'asset-card';
+        const title = document.createElement('h3');
+        title.textContent = film.displayName || film.name;
+        const info = document.createElement('small');
+        info.textContent = `${(film.size / 1048576).toFixed(2)} MB · ${film.mime || 'Video'}`;
+        const actions = document.createElement('div');
+        actions.className = 'asset-actions';
+
+        const play = document.createElement('button');
+        play.textContent = '▶ Play / View';
+        play.addEventListener('click', () => playSavedFilm(film.id));
+
+        const rename = document.createElement('button');
+        rename.textContent = 'Rename';
+        rename.addEventListener('click', async () => {
+            const name = prompt('Film ka naya naam:', film.displayName || film.name);
+            if (!name?.trim()) return;
+            film.displayName = name.trim();
+            await put('assets', film);
+            renderProjectLibrary();
+        });
+
+        const del = document.createElement('button');
+        del.textContent = 'Delete';
+        del.addEventListener('click', async () => {
+            if (!confirm(`Delete film "${film.displayName || film.name}"?`)) return;
+            await remove('assets', film.id);
+            renderProjectLibrary();
+            projectLibraryToast('Film deleted');
+        });
+        actions.append(play, rename, del);
+        card.append(title, info, actions);
+        filmsGrid.append(card);
+    }
+}
+
+async function openSavedStory(id) {
+    const story = (await all('projects')).find(x => x.id === id && x.kind === 'library:story');
+    if (!story) return projectLibraryToast('Story nahi mili');
+
+    go('manual');
+    const frame = document.getElementById('originalManualStudioFrame');
+    const load = () => {
+        const target = frame?.contentWindow;
+        if (typeof target?.loadSavedStory === 'function') {
+            target.loadSavedStory(story);
+        } else {
+            projectLibraryToast('AI Director abhi load ho raha hai. Dobara View / Edit dabao.');
+        }
+    };
+    if (frame?.contentDocument?.readyState === 'complete') load();
+    else frame?.addEventListener('load', load, { once: true });
+}
+
+function playSavedFilm(id) {
+    all('assets').then(items => {
+        const film = items.find(x => x.id === id && x.category === 'Films' && x.blob);
+        if (!film) return projectLibraryToast('Film file nahi mili');
+        const url = URL.createObjectURL(film.blob);
+        const overlay = document.createElement('div');
+        overlay.className = 'film-viewer-overlay';
+        const panel = document.createElement('div');
+        panel.className = 'film-viewer-panel';
+        const heading = document.createElement('div');
+        heading.className = 'film-viewer-heading';
+        const title = document.createElement('strong');
+        title.textContent = film.displayName || film.name;
+        const close = document.createElement('button');
+        close.textContent = '✕ Close';
+        close.addEventListener('click', () => {
+            video.pause();
+            URL.revokeObjectURL(url);
+            overlay.remove();
+        });
+        heading.append(title, close);
+        const video = document.createElement('video');
+        video.controls = true;
+        video.playsInline = true;
+        video.src = url;
+        panel.append(heading, video);
+        overlay.append(panel);
+        overlay.addEventListener('click', e => {
+            if (e.target === overlay) close.click();
+        });
+        document.body.append(overlay);
+        video.play().catch(() => {});
+    });
+}
+
+window.HemantaProjectLibrary = {
+    saveStory: async data => {
+        if (!data || !Array.isArray(data.scenes) || !data.scenes.length)
+            throw new Error('Story mein scenes nahi hain');
+        const id = data.id || crypto.randomUUID();
+        const old = (await all('projects')).find(x => x.id === id);
+        const record = {
+            id,
+            kind: 'library:story',
+            name: data.name || old?.name || 'My AI Story',
+            prompt: data.prompt || '',
+            scenes: data.scenes,
+            plannedTotal: data.plannedTotal || data.scenes.length,
+            createdAt: old?.createdAt || Date.now(),
+            updatedAt: Date.now(),
+            status: 'Saved'
+        };
+        await put('projects', record);
+        if ($('#page-library')?.classList.contains('active')) renderProjectLibrary();
+        projectLibraryToast('Story permanently saved');
+        return id;
+    },
+    saveFilm: async (blob, duration, width, height) => {
+        if (!(blob instanceof Blob) || !blob.size) throw new Error('Empty video');
+        const ext = blob.type.toLowerCase().includes('mp4') ? 'mp4' : 'webm';
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+        const record = {
+            id: crypto.randomUUID(),
+            name: `HEMANTA-Film-${stamp}.${ext}`,
+            displayName: `My Film ${new Date().toLocaleString()}`,
+            category: 'Films',
+            mime: blob.type || `video/${ext}`,
+            size: blob.size,
+            blob,
+            duration: Number(duration) || 0,
+            width: Number(width) || 0,
+            height: Number(height) || 0,
+            addedAt: Date.now()
+        };
+        await put('assets', record);
+        if ($('#page-library')?.classList.contains('active')) renderProjectLibrary();
+        projectLibraryToast('Film permanently saved in My Projects');
+        return record.id;
+    },
+    refresh: renderProjectLibrary
+};
 
 async function renderRecent() {
     const grid = $('#recentProjects');
@@ -622,3 +842,5 @@ async function start() {
 start();
 
 })();
+
+document.getElementById('refreshProjectLibrary')?.addEventListener('click', () => renderProjectLibrary());

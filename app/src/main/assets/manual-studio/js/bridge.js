@@ -25,20 +25,16 @@ Object.defineProperty(window,'speechSynthesis',{value:{speak:u=>{stop();window.s
 addEventListener('DOMContentLoaded',()=>{
  const q=document.getElementById('recordQuality');const s=localStorage.getItem('q');if(s)q.value=s;q.onchange=()=>localStorage.setItem('q',q.value);
  const b=document.createElement('button');b.textContent='⚙️ Settings';b.onclick=()=>A.openSettings();(document.querySelector('.topbar')||document.body).append(b)});
-let model=null;
 addEventListener('DOMContentLoaded',()=>{document.getElementById('importCharacter').multiple=true});
-document.addEventListener('change',e=>{if(e.target.id!=='importCharacter')return;e.stopImmediatePropagation();
- const all=[...e.target.files],main=all.find(f=>/\.(glb|gltf)$/i.test(f.name));e.target.value='';
+document.addEventListener('change',e=>{
+ if(e.target.id!=='importCharacter')return;
+ e.stopImmediatePropagation();
+ const all=[...e.target.files],main=all.find(f=>/\\.(glb|gltf)$/i.test(f.name));
+ e.target.value='';
  if(!main){if(all.length)A.toast('Ek .glb ya .gltf file bhi select karo.');return}
- model=main;window.importExtras=Object.fromEntries(all.filter(f=>f!==main).map(f=>[f.name,URL.createObjectURL(f)]));
- window.studio.importCharacter(main)},true);
-addEventListener('DOMContentLoaded',()=>{
- const c=document.getElementById('driveConnect');if(!c)return;
- ['driveConnect','driveUpload','driveRefresh','driveLoad','driveDelete'].forEach(i=>document.getElementById(i).style.display='none');
- const mk=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;c.parentNode.append(b)};
- mk('📂 Drive / phone se import',()=>document.getElementById('importCharacter').click());
- mk('☁️ Model Drive mein save',()=>model?A.createDoc(model.name):A.toast('Pehle model import karo.'))});
-window.onDoc=async()=>{try{for(let i=0;i<model.size;i+=524288){const d=await new Promise((ok,no)=>{const f=new FileReader();f.onload=()=>ok(f.result.split(',')[1]);f.onerror=no;f.readAsDataURL(model.slice(i,i+524288))});if(!A.saveChunk(d))throw 0}A.docEnd(true)}catch(e){A.docEnd(false)}};
+ window.importExtras=Object.fromEntries(all.filter(f=>f!==main).map(f=>[f.name,URL.createObjectURL(f)]));
+ window.studio.importCharacter(main);
+},true);
 addEventListener('pointerdown',()=>ctx.resume());
 window.resetStudio=()=>{localStorage.clear();location.reload()};
 })();

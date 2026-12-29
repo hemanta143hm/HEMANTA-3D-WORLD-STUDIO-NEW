@@ -9,10 +9,6 @@ let followOffset=new THREE.Vector3(42,30,55),farFollow=false;
 const WORLD_LIMIT=330;
 const CHARACTER_SPAWN_SPACING=16;
 
-const GOOGLE_CLIENT_ID = "155339545430-bk24304fppv153s7hsdemnmcbns55dh2.apps.googleusercontent.com";
-let driveAccessToken = null;
-let driveFolderId = null;
-let currentCharacterFile = null;
 
 const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.78});
 function mesh(p,g,c,x,y,z){const o=new THREE.Mesh(g,mat(c));o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;p.add(o);return o}
@@ -11066,6 +11062,22 @@ function applyTallAnimeProportions(h){
 }
 
 heroes.forEach(applyTallAnimeProportions);
+function characterEnabledKey(h){
+ return "hm-character-enabled-v1:"+String(h.name||"").trim().toLowerCase();
+}
+function setCharacterEnabled(i,value){
+ const h=heroes[i];if(!h)return false;
+ h.enabled=!!value;
+ try{localStorage.setItem(characterEnabledKey(h),h.enabled?"1":"0")}catch(e){}
+ if(!h.enabled&&h.onMap)removeHeroFromMap(i);
+ updateCharacterStore();
+ renderMapCharacters();
+ return true;
+}
+heroes.forEach(h=>{
+ try{h.enabled=localStorage.getItem(characterEnabledKey(h))!=="0"}
+ catch(e){h.enabled=true}
+});
 
 // Uniformly enlarge every character after all individual character presets.
 heroes.forEach(h=>{
@@ -11130,7 +11142,7 @@ function renderMapCharacters(){
 
 function addHeroToMap(i){
  const h=heroes[i];
- if(!h)return;
+ if(!h||h.enabled===false){msg('Ye character disabled hai. Pehle Character Manager se enable karo.');return;}
  if(!h.onMap){
   h.onMap=true;
   h.root.visible=true;
@@ -11154,6 +11166,7 @@ function updateCharacterStore(){
   const i=Number(b.dataset.hero);
   const h=heroes[i];
   if(!h)return;
+  b.hidden=h.enabled===false;
   const name=h.name||"Hero "+(i+1);
   const role=getCharacterRole(name);
   const safeName=String(name).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -11181,375 +11194,113 @@ function removeHeroFromMap(i){
 
 function selectHero(i){
  const h=heroes[i];
- if(!h||!h.onMap)return;
- if(importedRoot){importedRoot.visible=false;importedActive=false}
+ if(!h||h.enabled===false||!h.onMap)return;
+ if(importedRoot && importedRoot!==h.root){importedRoot.visible=false;importedActive=false}
  selected=i;
+ importedActive=false;
  renderMapCharacters();
- $("shirt").value=h.base.shirt;
- $("skin").value=h.base.skin;
- $("hair").value=h.base.hair;
+ if(!h.isImported){
+  $("shirt").value=h.base.shirt;
+  $("skin").value=h.base.skin;
+  $("hair").value=h.base.hair;
+ }
  msg(`${h.name||"Hero "+(i+1)} selected.`);
 }
 function action(a){
- if(!importedActive&&(selected<0||!heroes[selected]?.onMap)){msg("Pehle Map se character select karo.");return;}
- continuousMove=!importedActive&&(a==="walk"||a==="run");
- if(importedActive && importedMixer){
-  const words={
-   walk:["walk","walking"],run:["run","running"],dance:["dance","dancing"],
-   clap:["clap","clapping"],jump:["jump","jumping"],wave:["wave","waving"],
-   talk:["talk","speak","talking"],laugh:["laugh","laughing"],
-   cheer:["cheer","victory"],bow:["bow","greeting"],idle:["idle","stand"]
-  };
+ if(selected<0||!heroes[selected]?.onMap){msg("Pehle Map se character select karo.");return;}
+ const h=heroes[selected];
+ continuousMove=(a==="walk"||a==="run");
+ if(h.isImported){
+  const words={walk:["walk","walking"],run:["run","running"],dance:["dance","dancing"],clap:["clap","clapping"],jump:["jump","jumping"],wave:["wave","waving"],talk:["talk","speak","talking"],laugh:["laugh","laughing"],cheer:["cheer","victory"],bow:["bow","greeting"],idle:["idle","stand"]};
   const terms=words[a]||[a];
-  const clip=importedClips.find(c=>terms.some(w=>c.name.toLowerCase().includes(w)));
-  importedMixer.stopAllAction();
-  if(clip){
-   importedMixer.clipAction(clip).reset().fadeIn(.2).play();
-   msg("Imported character animation: "+clip.name);
-  }else{
-   msg("Is model mein "+a+" animation nahi hai. Aisa animation wala rigged GLB model import karo.");
-  }
+  const clip=(h.clips||[]).find(c=>terms.some(w=>(c.name||"").toLowerCase().includes(w)));
+  if(h.mixer){
+   h.mixer.stopAllAction();
+   if(clip){h.mixer.clipAction(clip).reset().fadeIn(.2).play();msg("Imported character animation: "+clip.name);}
+   else msg("Is model mein "+a+" animation nahi hai.");
+  }else msg("Is GLB model mein animation clips nahi hain.");
   return;
  }
- const h=heroes[selected];h.action=a;h.t=0;
+ h.action=a;h.t=0;
  msg(`Hero ${selected+1}: ${a.toUpperCase()}`);
  if(a==="talk")speak("Namaste dost! Kya haal hai?");
  if(a==="laugh")speak("Hahaha! Bahut maza aaya!");
 }
 
-
-// Google Drive Character Library
-function driveStatus(message) {
-  $("driveStatus").textContent = message;
-}
-
-function driveRequest(url, options = {}) {
-  return fetch(url, {
-    ...options,
-    headers: {
-      ...(options.headers || {}),
-      Authorization: "Bearer " + driveAccessToken
-    }
-  });
-}
-
-function getDriveToken() {
-  return new Promise((resolve, reject) => {
-    if (!window.google?.accounts?.oauth2) {
-      reject(new Error("Google sign-in library load nahi hui. Refresh karo."));
-      return;
-    }
-
-    const client = google.accounts.oauth2.initTokenClient({
-      client_id: GOOGLE_CLIENT_ID,
-      scope: "https://www.googleapis.com/auth/drive.file",
-      callback: response => {
-        if (response.error) {
-          reject(new Error(response.error_description || response.error));
-          return;
-        }
-
-        driveAccessToken = response.access_token;
-        $("driveUpload").disabled = !currentCharacterFile;
-        $("driveRefresh").disabled = false;
-        resolve(driveAccessToken);
-      }
-    });
-
-    client.requestAccessToken({
-      prompt: driveAccessToken ? "" : "consent"
-    });
-  });
-}
-
-async function ensureDriveFolder() {
-  if (driveFolderId) return driveFolderId;
-
-  const q = encodeURIComponent(
-    "name='3D-Cartoon-Studio' and mimeType='application/vnd.google-apps.folder' and trashed=false"
-  );
-
-  const found = await driveRequest(
-    "https://www.googleapis.com/drive/v3/files?q=" +
-    q + "&fields=files(id,name)"
-  );
-
-  if (!found.ok) {
-    throw new Error("Drive folder search failed: " + await found.text());
-  }
-
-  const data = await found.json();
-
-  if (data.files?.length) {
-    driveFolderId = data.files[0].id;
-    return driveFolderId;
-  }
-
-  const made = await driveRequest(
-    "https://www.googleapis.com/drive/v3/files?fields=id",
-    {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({
-        name: "3D-Cartoon-Studio",
-        mimeType: "application/vnd.google-apps.folder"
-      })
-    }
-  );
-
-  if (!made.ok) {
-    throw new Error("Drive folder create failed: " + await made.text());
-  }
-
-  driveFolderId = (await made.json()).id;
-  return driveFolderId;
-}
-
-async function refreshDriveCharacters() {
-  const folder = await ensureDriveFolder();
-
-  const q = encodeURIComponent(
-    "'" + folder + "' in parents and trashed=false"
-  );
-
-  const response = await driveRequest(
-    "https://www.googleapis.com/drive/v3/files?q=" +
-    q + "&fields=files(id,name,mimeType,size)&pageSize=100&orderBy=name"
-  );
-
-  if (!response.ok) {
-    throw new Error("Library load failed: " + await response.text());
-  }
-
-  const data = await response.json();
-  const select = $("driveCharacters");
-
-  select.replaceChildren();
-
-  if (!data.files?.length) {
-    select.add(new Option("No saved characters yet", ""));
-    $("driveLoad").disabled = true;
-    $("driveDelete").disabled = true;
-    return;
-  }
-
-  data.files.forEach(file => {
-    select.add(new Option(file.name, file.id));
-  });
-
-  $("driveLoad").disabled = false;
-  $("driveDelete").disabled = false;
-}
-
-async function uploadCharacterToDrive() {
-  if (!driveAccessToken) await getDriveToken();
-
-  if (!currentCharacterFile) {
-    throw new Error("Pehle GLB/GLTF character import karo.");
-  }
-
-  const folder = await ensureDriveFolder();
-  const file = currentCharacterFile;
-
-  const metadata = {
-    name: file.name,
-    mimeType: file.type || "model/gltf-binary",
-    parents: [folder]
-  };
-
-  const boundary = "----3DStudioBoundary";
-
-  const body = new Blob([
-    "--" + boundary + "\r\n" +
-    "Content-Type: application/json; charset=UTF-8\r\n\r\n" +
-    JSON.stringify(metadata) + "\r\n" +
-
-    "--" + boundary + "\r\n" +
-    "Content-Type: " + (file.type || "application/octet-stream") +
-    "\r\n\r\n",
-
-    file,
-
-    "\r\n--" + boundary + "--"
-  ]);
-
-  const response = await driveRequest(
-    "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name",
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "multipart/related; boundary=" + boundary
-      },
-      body
-    }
-  );
-
-  if (!response.ok) {
-    throw new Error("Upload failed: " + await response.text());
-  }
-
-  const saved = await response.json();
-
-  await refreshDriveCharacters();
-
-  driveStatus("Saved successfully: " + saved.name);
-}
-
-async function loadCharacterFromDrive() {
-  const id = $("driveCharacters").value;
-
-  if (!id) throw new Error("Character select karo.");
-
-  const response = await driveRequest(
-    "https://www.googleapis.com/drive/v3/files/" +
-    encodeURIComponent(id) + "?alt=media"
-  );
-
-  if (!response.ok) {
-    throw new Error("Download failed: " + await response.text());
-  }
-
-  const blob = await response.blob();
-
-  const name =
-    $("driveCharacters").selectedOptions[0]?.textContent ||
-    "DriveCharacter.glb";
-
-  const file = new File([blob], name, {
-    type: name.toLowerCase().endsWith(".gltf")
-      ? "model/gltf+json"
-      : "model/gltf-binary"
-  });
-
-  importAnimeCharacter(file);
-}
-
-async function deleteDriveCharacter() {
-  const id = $("driveCharacters").value;
-
-  if (!id) throw new Error("Character select karo.");
-
-  const response = await driveRequest(
-    "https://www.googleapis.com/drive/v3/files/" +
-    encodeURIComponent(id),
-    {method: "DELETE"}
-  );
-
-  if (!response.ok && response.status !== 204) {
-    throw new Error("Delete failed: " + await response.text());
-  }
-
-  await refreshDriveCharacters();
-  driveStatus("Character deleted from Drive.");
-}
-
-function bindDriveButton(id, task) {
-  $(id).addEventListener("click", async () => {
-    try {
-      driveStatus("Please wait...");
-      await task();
-    } catch (error) {
-      console.error(error);
-      driveStatus(error.message);
-    }
-  });
-}
-
-bindDriveButton("driveConnect", async () => {
-  await getDriveToken();
-  await refreshDriveCharacters();
-  $("driveConnect").textContent = "Google Drive Connected";
-  driveStatus("Drive connected successfully.");
-});
-
-bindDriveButton("driveUpload", uploadCharacterToDrive);
-
-bindDriveButton("driveRefresh", async () => {
-  await refreshDriveCharacters();
-  driveStatus("Library refreshed.");
-});
-
-bindDriveButton("driveLoad", loadCharacterFromDrive);
-
-bindDriveButton("driveDelete", async () => {
-  if (!confirm("Selected character permanently delete karein?")) return;
-  await deleteDriveCharacter();
-});
-
-function importAnimeCharacter(file){
+function importAnimeCharacter(file,companionFiles=[]){
  if(!file)return;
- currentCharacterFile = file;
- $("driveUpload").disabled = !driveAccessToken;
-
  if(!/\.(glb|gltf)$/i.test(file.name)){
-  msg("Sirf .glb ya .gltf 3D model select karo.");
-  return;
+  msg("Sirf .glb ya .gltf 3D model select karo.");return;
  }
  const status=$("modelStatus");
  status.textContent="Loading "+file.name+" ...";
  const url=URL.createObjectURL(file);
- const manager=new THREE.LoadingManager();const extra=window.importExtras||{};manager.setURLModifier(u=>extra[decodeURIComponent(u.split('/').pop())]||u);const loader=new GLTFLoader(manager);
-
- loader.load(url,gltf=>{
+ const extra={...(window.importExtras||{})},extraUrls=[];
+ for(const f of companionFiles){
+  if(f&&f!==file){
+   const u=URL.createObjectURL(f);
+   extra[decodeURIComponent(f.name)]=u;
+   extra[decodeURIComponent((f.webkitRelativePath||f.name).split("/").pop())]=u;
+   extraUrls.push(u);
+  }
+ }
+ const manager=new THREE.LoadingManager();
+ manager.setURLModifier(u=>{
+  const key=decodeURIComponent(u.split("?")[0].split("/").pop());
+  return extra[key]||u;
+ });
+ new GLTFLoader(manager).load(url,gltf=>{
   URL.revokeObjectURL(url);
   try{
-   if(importedRoot){
-    scene.remove(importedRoot);
-    importedMixer=null;
-    importedClips=[];
-   }
-   const wrapper=new THREE.Group();
-   const model=gltf.scene;
-   wrapper.add(model);
-   scene.add(wrapper);
-
+   const wrapper=new THREE.Group(),model=gltf.scene;
+   wrapper.add(model);scene.add(wrapper);
    model.updateMatrixWorld(true);
    const bounds=new THREE.Box3().setFromObject(model);
    const size=bounds.getSize(new THREE.Vector3());
    const center=bounds.getCenter(new THREE.Vector3());
-
    if(!Number.isFinite(size.y)||size.y<.01){
+    scene.remove(wrapper);
     throw new Error("Model ka size invalid hai.");
    }
-
    const scale=2.65/size.y;
    model.scale.setScalar(scale);
    model.position.set(-center.x*scale,-bounds.min.y*scale,-center.z*scale);
-   wrapper.position.copy(heroes[selected].root.position);
-   wrapper.rotation.y=heroes[selected].root.rotation.y;
-
-   heroes.forEach(h=>h.root.visible=false);
-   importedRoot=wrapper;
-   importedRoot.visible=true;
-   importedActive=true;
-
-   importedClips=gltf.animations||[];
-   importedMixer=importedClips.length?new THREE.AnimationMixer(model):null;
-
-   const names=importedClips.map(c=>c.name).filter(Boolean);
-   status.textContent="Loaded: "+file.name+" | Animations: "+names.length;
-   msg(names.length
-    ?"Anime-human model loaded. Animation clips: "+names.join(", ")
-    :"Model loaded, lekin isme animation clips nahi hain.");
-
-   if(importedMixer){
-    const idle=importedClips.find(c=>/idle|stand/i.test(c.name))||importedClips[0];
-    importedMixer.clipAction(idle).play();
-   }
+   wrapper.visible=false;
+   const clips=gltf.animations||[];
+   const name=file.name.replace(/\.(glb|gltf)$/i,"");
+   const hero={
+    root:wrapper,model,name,onMap:false,userData:{},
+    isImported:true,enabled:true,
+    mixer:clips.length?new THREE.AnimationMixer(model):null,
+    clips,action:"idle",t:0,emotion:"happy",talkUntil:0
+   };
+   const index=heroes.length;
+   heroes.push(hero);
+   const button=document.createElement("button");
+   button.className="hero";
+   button.dataset.hero=String(index);
+   button.textContent="＋ "+name+" (Add)";
+   $("characterStore").appendChild(button);
+   updateCharacterStore();
+   importedRoot=wrapper;importedMixer=hero.mixer;
+   importedClips=clips;importedActive=false;
+   status.textContent="Store mein added: "+file.name+" | Animations: "+clips.length;
+   msg(name+" Character Store mein add ho gaya. Store se Map mein add karo.");
   }catch(err){
    console.error(err);
    status.textContent="Model setup failed: "+err.message;
    msg("Model setup error: "+err.message);
-  }
+  }finally{extraUrls.forEach(u=>URL.revokeObjectURL(u));}
  },undefined,error=>{
   URL.revokeObjectURL(url);
+  extraUrls.forEach(u=>URL.revokeObjectURL(u));
   console.error(error);
   status.textContent="Model load failed.";
-  msg("GLB load nahi hua. Valid GLB file try karo.");
+  msg("GLB load nahi hua. Valid GLB/GLTF files try karo.");
  });
 }
-function speak(text){if(selected<0||!heroes[selected]?.onMap)return;const h=heroes[selected];h.talkUntil=performance.now()+Math.max(1700,text.length*65);h.action="talk";msg(text);if(voice&&"speechSynthesis"in window){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang="hi-IN";speechSynthesis.speak(u)}}
-function emotion(e){if(selected<0||!heroes[selected]?.onMap){msg("Pehle Map se character select karo.");return;}const h=heroes[selected];h.emotion=e;h.mouth.material.color.set(e==="angry"?"#8d2525":e==="sad"?"#4776a8":"#6f302c");h.mouth.scale.y=e==="surprised"?.045:e==="happy"?.018:.012;h.eyes.forEach(o=>o.scale.y=(o.userData.baseScaleY||.132)*(e==="sad"?.7:1));msg(`Expression: ${e}`)}
+function speak(text){if(selected<0||!heroes[selected]?.onMap)return;const h=heroes[selected];h.talkUntil=performance.now()+Math.max(1700,text.length*65);if(h.isImported)action("talk");else h.action="talk";msg(text);if(voice&&"speechSynthesis"in window){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang="hi-IN";speechSynthesis.speak(u)}}
+function emotion(e){if(selected<0||!heroes[selected]?.onMap){msg("Pehle Map se character select karo.");return;}const h=heroes[selected];if(h.isImported){msg("Imported GLB expression uske animation par depend karta hai.");return;}h.emotion=e;h.mouth.material.color.set(e==="angry"?"#8d2525":e==="sad"?"#4776a8":"#6f302c");h.mouth.scale.y=e==="surprised"?.045:e==="happy"?.018:.012;h.eyes.forEach(o=>o.scale.y=(o.userData.baseScaleY||.132)*(e==="sad"?.7:1));msg(`Expression: ${e}`)}
 
 // Lightweight cached stair surfaces. Movement remains completely free.
 const stairSurfaceCache=new WeakMap();
@@ -11854,6 +11605,91 @@ function updateNearbyDoorInteractions(now){
  fx.doorTarget=nearest<=threshold?1:0;
 }
 
+
+// Character Library saved animation playback
+function applyLibraryAnimation(h,dt){
+ const state=h?.root?.userData?.libraryAnimation;
+ if(!state?.clip?.keyframes?.length) return;
+
+ const keys=state.clip.keyframes;
+ const last=Math.max(0,Number(keys[keys.length-1].time)||0);
+ state.time=(state.time||0)+dt;
+
+ if(last>0){
+  if(state.loop!==false) state.time%=last;
+  else state.time=Math.min(state.time,last);
+ }
+
+ let left=keys[0],right=keys[keys.length-1];
+ if(state.time<=keys[0].time) left=right=keys[0];
+ else if(state.time>=keys[keys.length-1].time) left=right=keys[keys.length-1];
+ else{
+  for(let i=0;i<keys.length-1;i++){
+   if(state.time>=keys[i].time&&state.time<=keys[i+1].time){
+    left=keys[i];right=keys[i+1];break;
+   }
+  }
+ }
+
+ const span=Math.max(.0001,right.time-left.time);
+ const t=left===right?0:THREE.MathUtils.clamp((state.time-left.time)/span,0,1);
+
+ const objects={
+  root:h.root,body:h.body,head:h.head,
+  arms:h.arms?.[0],arms2:h.arms?.[1],
+  elbows:h.elbows?.[0],elbows2:h.elbows?.[1],
+  wrists:h.wrists?.[0],wrists2:h.wrists?.[1],
+  legs:h.legs?.[0],legs2:h.legs?.[1],
+  knees:h.knees?.[0],knees2:h.knees?.[1],
+  ankles:h.ankles?.[0],ankles2:h.ankles?.[1]
+ };
+
+ const a=left.data||{},b=right.data||{};
+ for(const name of Object.keys(a)){
+  const object=objects[name],av=a[name],bv=b[name]||av;
+  if(!object||!av) continue;
+
+  if(name!=='root'&&av.position&&bv.position){
+   object.position.fromArray(av.position)
+    .lerp(new THREE.Vector3().fromArray(bv.position),t);
+  }
+  if(av.quaternion&&bv.quaternion){
+   object.quaternion.fromArray(av.quaternion)
+    .slerp(new THREE.Quaternion().fromArray(bv.quaternion),t);
+  }
+  if(name!=='root'&&av.scale&&bv.scale){
+   object.scale.fromArray(av.scale)
+    .lerp(new THREE.Vector3().fromArray(bv.scale),t);
+  }
+ }
+
+ if(state.loop===false&&last>0&&state.time>=last){
+  h.root.userData.libraryAnimation=null;
+ }
+}
+
+function playLibraryClip(characterName,clip,options={}){
+ if(!clip||!Array.isArray(clip.keyframes)||!clip.keyframes.length) return false;
+
+ const wanted=String(characterName||'').trim().toLowerCase();
+ const index=heroes.findIndex(h=>String(h.name||'').trim().toLowerCase()===wanted);
+ if(index<0) return false;
+
+ const h=heroes[index];
+ if(!h.enabled) return false;
+
+ h.root.userData.libraryAnimation={
+  clip:JSON.parse(JSON.stringify(clip)),
+  time:0,
+  loop:options.loop!==false
+ };
+ h.action='idle';
+ h.t=0;
+
+ if(h.onMap) selected=index;
+ return true;
+}
+
 function animate(){requestAnimationFrame(animate);if(document.hidden){clock.getDelta();return}const dt=Math.min(clock.getDelta(),.05),now=performance.now();updateNearbyDoorInteractions(now);if(world==="airport"){const airportRoot=scene.userData.worlds?.airport;if(airportRoot?.visible)updateAirportFlight(airportRoot,dt,now);}if(world==="amusement"){const amusementRoot=scene.userData.worlds?.amusement;if(amusementRoot?.visible)updateAmusementPark(amusementRoot,dt,now);}if(world==="wedding"){const weddingRoot=scene.userData.worlds?.wedding;if(weddingRoot?.visible)updateWeddingLights(weddingRoot,dt,now);}if(world==="shoppingmall"){const mallRoot=scene.userData.worlds?.shoppingmall;if(mallRoot?.visible)updateShoppingMall(mallRoot,dt,now);}if(world==="college"){const collegeRoot=scene.userData.worlds?.college;if(collegeRoot?.visible)updateCollegeLights(collegeRoot,dt,now);}if(world==="metro"){const metroRoot=scene.userData.worlds?.metro;if(metroRoot?.visible)updateMetroCity(metroRoot,dt,now);}if(world==="firestation"){const fireRoot=scene.userData.worlds?.firestation;if(fireRoot?.visible)updateFireRescueWorld(fireRoot,dt,now);}if(world==="construction"){const constructionRoot=scene.userData.worlds?.construction;if(constructionRoot?.visible)updateConstructionWorld(constructionRoot,dt,now);}if(world==="museum"){const museumRoot=scene.userData.worlds?.museum;if(museumRoot?.visible)updateMuseumWorld(museumRoot,dt,now);}if(world==="sports"){const sportsRoot=scene.userData.worlds?.sports;if(sportsRoot?.visible)updateSportsWorld(sportsRoot,dt,now);}if(world==="transport"){const transportRoot=scene.userData.worlds?.transport;if(transportRoot?.visible)updateTransportWorld(transportRoot,dt,now);}if(world==="shoppingstreet"){const shoppingStreetRoot=scene.userData.worlds?.shoppingstreet;if(shoppingStreetRoot?.visible)updateShoppingStreetWorld(shoppingStreetRoot,dt,now);}if(world==="railwaycrossing"){const crossingRoot=scene.userData.worlds?.railwaycrossing;if(crossingRoot?.visible)updateRailwayCrossingWorld(crossingRoot,dt,now);}if(world==="zoo"){const zooRoot=scene.userData.worlds?.zoo;if(zooRoot?.visible)updateZooWorld(zooRoot,dt,now);}if(world==="templefair"){const templeRoot=scene.userData.worlds?.templefair;if(templeRoot?.visible)updateTempleFairWorld(templeRoot,dt,now);}if(world==="railwayjunction"){const junctionRoot=scene.userData.worlds?.railwayjunction;if(junctionRoot?.visible)updateRailwayJunctionWorld(junctionRoot,dt,now);}updateHorrorWorld(dt,now);if(world!=="village"){const ambientRoot=scene.userData.worlds?.[world];if(ambientRoot?.visible){skyUpdateAccumulator+=dt;if(skyUpdateAccumulator>=.05){updateAmbientLife(ambientRoot,skyUpdateAccumulator,now);skyUpdateAccumulator=0;}}}const schoolFX=scene.userData.worlds?.school?.userData?.schoolFX;if(schoolFX){
   const doorOpen=schoolFX.doorTarget??0;
   if(schoolFX.doorLeft)schoolFX.doorLeft.rotation.y=THREE.MathUtils.damp(schoolFX.doorLeft.rotation.y,doorOpen*1.12,8,dt);
@@ -11921,7 +11757,7 @@ if(marketFX&&world==="market"){
   if(u.bag)u.bag.rotation.z=Math.sin(t*2)*.1;
  }
 }
-skyUpdateAccumulator+=dt;if(skyUpdateAccumulator>=1/20){updateSkyClouds(skyUpdateAccumulator,now);skyUpdateAccumulator=0}if(importedMixer&&importedRoot?.visible)importedMixer.update(dt);
+skyUpdateAccumulator+=dt;if(skyUpdateAccumulator>=1/20){updateSkyClouds(skyUpdateAccumulator,now);skyUpdateAccumulator=0}
 if((Math.abs(joystickX)>.08||Math.abs(joystickY)>.08)&&selected>=0&&heroes[selected]?.onMap){
  continuousMove=false;
  const h=heroes[selected];
@@ -11935,7 +11771,7 @@ if(continuousMove&&selected>=0&&heroes[selected]?.onMap){
  const speed=h.action==="run"?18:10;
  moveHeroWithCollision(h,Math.sin(h.root.rotation.y)*speed*dt,Math.cos(h.root.rotation.y)*speed*dt);
 }
-heroes.forEach((h,i)=>{if(!h.onMap||!h.root.visible)return;h.t+=dt;const t=h.t;if(false&&auto&&i===selected&&h.onMap){h.action="walk";h.root.position.x=Math.sin(t*.45+i*Math.PI)*8+(i?3:-3);h.root.position.z=Math.cos(t*.45+i*Math.PI)*7}
+heroes.forEach((h,i)=>{if(!h.onMap||!h.root.visible)return;if(h.isImported){h.mixer?.update(dt);return;}h.t+=dt;const t=h.t;if(false&&auto&&i===selected&&h.onMap){h.action="walk";h.root.position.x=Math.sin(t*.45+i*Math.PI)*8+(i?3:-3);h.root.position.z=Math.cos(t*.45+i*Math.PI)*7}
 h.legs.forEach(l=>l.rotation.set(0,0,0));
 h.knees.forEach(l=>l.rotation.set(0,0,0));
 h.ankles.forEach(l=>l.rotation.set(0,0,0));
@@ -12119,6 +11955,7 @@ if(h.action==="idle"){
   a.rotation.z=(j===0?-1:1)*(.012+Math.sin(phase*.8)*.012);
  });
 }
+applyLibraryAnimation(h,dt);
 h.root.position.y=h.userData.groundY+heroVerticalOffset;
 if(h.talkUntil>now)h.mouth.scale.y=Math.max(.055,Math.min(.12,window.mouthLevel??(.075+Math.abs(Math.sin(t*12))*.035)))});if(scene.userData.worlds?.village?.visible){natureUpdateAccumulator+=dt;if(natureUpdateAccumulator>=1/20){updateVillageNature(natureUpdateAccumulator,now);natureUpdateAccumulator=0}}else{natureUpdateAccumulator=0}if(follow&&selected>=0&&heroes[selected]?.onMap&&!window.aiShoot){const p=heroes[selected].root.position,k=1-Math.exp(-3*dt);const desired=p.clone().add(followOffset.clone().multiplyScalar(farFollow?1.8:1));camera.position.lerp(desired,k);camera.lookAt(p.x,p.y+4,p.z)}window.cinemaTick?.(scene,camera,heroes,world,THREE);renderer.render(scene,camera)}
 
@@ -12586,7 +12423,7 @@ function setWorld(w){
  camera.position.set(v[0],v[1],v[2]);
  camera.lookAt(v[3],v[4],v[5]);
 }
-function applyLook(){const h=heroes[selected],shirt=$("shirt").value,skin=$("skin").value,hair=$("hair").value;h.body.traverse(o=>{if(o.isMesh&&o.userData.part==="shirt")o.material.color.set(shirt);if(o.isMesh&&o.userData.part==="skin")o.material.color.set(skin);if(o.isMesh&&o.userData.part==="hair")o.material.color.set(hair)});h.head.material.color.set(skin);h.base={shirt,skin,hair};msg("Character appearance updated.")}
+function applyLook(){const h=heroes[selected];if(!h)return;if(h.isImported){msg("Imported GLB appearance model ke material par depend karta hai.");return;}const shirt=$("shirt").value,skin=$("skin").value,hair=$("hair").value;h.body.traverse(o=>{if(o.isMesh&&o.userData.part==="shirt")o.material.color.set(shirt);if(o.isMesh&&o.userData.part==="skin")o.material.color.set(skin);if(o.isMesh&&o.userData.part==="hair")o.material.color.set(hair)});h.head.material.color.set(skin);h.base={shirt,skin,hair};msg("Character appearance updated.")}
 function startRecording(){
  if(!renderer.domElement.captureStream||!window.MediaRecorder){
   msg("Recording supported nahi hai. Latest Chrome try karo.");
@@ -12644,7 +12481,7 @@ function startRecording(){
 
   // Android par VP8 ko pehle try karo; VP9 ko fallback rakho.
   const mime=[
-   ...(window.Android?["video/mp4;codecs=avc1.42E01F,mp4a.40.2","video/mp4","video/webm;codecs=vp8,opus"]:[]),
+   ...(window.HemantaNative?["video/mp4;codecs=avc1.42E01F,mp4a.40.2","video/mp4","video/webm;codecs=vp8,opus"]:[]),
    "video/webm;codecs=vp8",
    "video/webm",
    "video/webm;codecs=vp9"
@@ -12686,6 +12523,15 @@ function startRecording(){
    }
 
    if(blob.size){
+    try {
+     const library = window.parent?.HemantaProjectLibrary;
+     if (library?.saveFilm) {
+      await library.saveFilm(blob, duration, width, height);
+     }
+    } catch (saveError) {
+     console.error("Permanent film library save failed:", saveError);
+     msg("Video download hoga, lekin Library save fail hua: " + saveError.message);
+    }
     const url=URL.createObjectURL(blob);
     const a=document.createElement("a");
     a.href=url;
@@ -12762,7 +12608,10 @@ function stopRecording(){
   $("stopRecord").disabled=true;
  }
 }
-$("sunTime").addEventListener("input",e=>applySunTime(Number(e.target.value)));document.querySelectorAll("[data-world]").forEach(b=>b.addEventListener("click",()=>setWorld(b.dataset.world)));document.querySelectorAll("#characterStore .hero").forEach(b=>b.addEventListener("click",()=>addHeroToMap(+b.dataset.hero)));
+$("sunTime").addEventListener("input",e=>applySunTime(Number(e.target.value)));document.querySelectorAll("[data-world]").forEach(b=>b.addEventListener("click",()=>setWorld(b.dataset.world)));$("characterStore").addEventListener("click",e=>{
+ const b=e.target.closest(".hero[data-hero]");
+ if(b)addHeroToMap(Number(b.dataset.hero));
+});
 $("mapCharacters").addEventListener("click",e=>{
  const select=e.target.closest("[data-map-hero]");
  const remove=e.target.closest("[data-remove-hero]");
@@ -13274,4 +13123,4 @@ $("textVideoStop").addEventListener("click", () => stopTextVideo(false));
 
 try{init()}catch(e){console.error(e);$("loading").textContent="3D engine failed: "+e.message;$("status").textContent="Engine error"}
 
-window.studio={get world(){return world},get scene(){return scene},importCharacter:importAnimeCharacter,get imported(){return importedRoot},get clips(){return importedClips},set importedOn(v){importedActive=v&&!!importedRoot},get importedOn(){return importedActive},THREE,setWorld,action,emotion,speak,selectHero,addHeroToMap,removeHeroFromMap,startRecording,stopRecording,enterHorrorInterior,enterSchoolInterior,get heroes(){return heroes},get camera(){return camera},get recording(){return recording}};
+window.studio={setCharacterEnabled,playLibraryClip,get world(){return world},get scene(){return scene},importCharacter:importAnimeCharacter,get imported(){return importedRoot},get clips(){return importedClips},set importedOn(v){importedActive=v&&!!importedRoot},get importedOn(){return importedActive},THREE,setWorld,action,emotion,speak,selectHero,addHeroToMap,removeHeroFromMap,startRecording,stopRecording,enterHorrorInterior,enterSchoolInterior,get heroes(){return heroes},get camera(){return camera},get recording(){return recording}};

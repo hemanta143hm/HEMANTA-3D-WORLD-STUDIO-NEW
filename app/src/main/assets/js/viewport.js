@@ -1388,6 +1388,24 @@
       }
 
       await loadAssetObject(savedIds[modelIndex], true);
+
+      const forwardToManualDirector = () => {
+        const frame = document.getElementById('originalManualStudioFrame');
+        const studio = frame?.contentWindow?.studio;
+        if (studio && typeof studio.importCharacter === 'function') {
+          studio.importCharacter(modelFile, files);
+          return true;
+        }
+        return false;
+      };
+      if (!forwardToManualDirector()) {
+        const frame = document.getElementById('originalManualStudioFrame');
+        if (frame) frame.addEventListener('load', () => {
+          if (!forwardToManualDirector()) console.warn('Manual Director not ready for GLB import.');
+        }, { once: true });
+        else console.warn('Manual Director iframe not found; model remains in New App.');
+      }
+
       status('Model imported with companion files: ' + modelFile.name);
       window.dispatchEvent(new Event('hemanta-assets-updated'));
     } catch (error) {
