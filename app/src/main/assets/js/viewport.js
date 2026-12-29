@@ -44,7 +44,26 @@
       object,
       position: object.position.clone(),
       rotation: object.rotation.clone(),
-      scale: object.scale.clone()
+      scale: object.scale.clone(),
+      editorColor: object.userData.editorColor || null,
+      materialColors: (() => {
+        const saved = [];
+        object.traverse(child => {
+          if (!child.isMesh || !child.material) return;
+          const materials = Array.isArray(child.material)
+            ? child.material
+            : [child.material];
+          materials.forEach(material => {
+            if (material.color) {
+              saved.push({
+                material,
+                color: material.color.getHex()
+              });
+            }
+          });
+        });
+        return saved;
+      })()
     }));
   }
 
@@ -68,6 +87,31 @@
       object.position.copy(item.position);
       object.rotation.copy(item.rotation);
       object.scale.copy(item.scale);
+
+      object.userData.editorColor = item.editorColor || null;
+
+      if (Array.isArray(item.materialColors)) {
+        item.materialColors.forEach(saved => {
+          if (saved.material?.color) {
+            saved.material.color.setHex(saved.color);
+            saved.material.needsUpdate = true;
+          }
+        });
+      } else if (item.editorColor) {
+        object.traverse(child => {
+          if (!child.isMesh || !child.material) return;
+          const materials = Array.isArray(child.material)
+            ? child.material
+            : [child.material];
+          materials.forEach(material => {
+            if (material.color) {
+              material.color.set(item.editorColor);
+              material.needsUpdate = true;
+            }
+          });
+        });
+      }
+
       return object;
     });
 
@@ -997,7 +1041,47 @@
       if ($(id)) $(id).disabled = !selected;
     });
 
+    const colorInput = $('objectColor');
+    const colorDisabled = !selected || Boolean(selected.userData.locked);
+
+    if (colorInput) {
+      colorInput.value = selected?.userData.editorColor || '#ffffff';
+      colorInput.disabled = colorDisabled;
+    }
+
+    document.querySelectorAll('[data-object-color]').forEach(button => {
+      button.disabled = colorDisabled;
+    });
+
     updateModeButtons();
+  }
+
+  function setSelectedObjectColor(color) {
+    if (!selected || selected.userData.locked) return false;
+    if (!/^#[0-9a-fA-F]{6}$/.test(color)) return false;
+
+    remember();
+
+    selected.userData.editorColor = color;
+
+    selected.traverse(child => {
+      if (!child.isMesh || !child.material) return;
+
+      const materials = Array.isArray(child.material)
+        ? child.material
+        : [child.material];
+
+      materials.forEach(material => {
+        if (material.color) {
+          material.color.set(color);
+          material.needsUpdate = true;
+        }
+      });
+    });
+
+    scheduleWorldSave();
+    status('Object color updated');
+    return true;
   }
 
   function updateModeButtons() {
@@ -1435,8 +1519,13 @@
 
   async function addAssetToWorld(assetId) {
     if (!initialized) throw new Error('Pehle ek world open karo');
-    const existing = objects.find(item => item.userData.assetId === assetId);
-    if (existing) { selectObject(existing); return existing; }
+    const existing = objects.find(
+      item => String(item.userData.assetId) === String(assetId)
+    );
+    if (existing) {
+      selectObject(existing);
+      return existing;
+    }
     const object = await loadAssetObject(assetId, true);
     object.position.set(0, 0, 0);
     selectObject(object);
@@ -1785,6 +1874,36 @@
   function getCanvas() { return renderer?.domElement || null; }
   function getSelected() { return selected; }
 
+  function getWorldAssetObjects() {
+    return objects.filter(object =>
+      object && object.userData && object.userData.assetId
+    );
+  }
+
+  function selectWorldAssetObject(index) {
+    const list = getWorldAssetObjects();
+    const object = list[Number(index)];
+    if (!object || !objects.includes(object)) return false;
+    selectObject(object);
+    return true;
+  }
+
+  function removeWorldAssetObject(index) {
+    const list = getWorldAssetObjects();
+    const object = list[Number(index)];
+    if (!object || !objects.includes(object)) return false;
+    if (object.userData.locked) return false;
+
+    remember();
+    scene.remove(object);
+    objects = objects.filter(item => item !== object);
+    selectObject(null);
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    status('Character removed from current world');
+    return true;
+  }
+
   function setSelectedExpression(expression) {
     if (!selected) return { ok: false, reason: 'no-selection' };
 
@@ -1878,6 +1997,17 @@
     $('terrainLower')?.addEventListener('click', () => setTerrainMode(terrainMode === 'lower' ? null : 'lower'));
     $('terrainSmooth')?.addEventListener('click', () => setTerrainMode(terrainMode === 'smooth' ? null : 'smooth'));
     $('resetCamera')?.addEventListener('click', resetCamera);
+
+    $('objectColor')?.addEventListener('input', event => {
+      setSelectedObjectColor(event.target.value);
+    });
+
+    document.querySelectorAll('[data-object-color]').forEach(button => {
+      button.addEventListener('click', () => {
+        setSelectedObjectColor(button.dataset.objectColor);
+        updateProperties();
+      });
+    });
 
     $('duplicateObject')?.addEventListener('click', duplicateObject);
     $('deleteObject')?.addEventListener('click', deleteObject);
@@ -2005,6 +2135,7 @@
     redo,
     setMode,
     selectObject,
+    setSelectedObjectColor,
     snapToGround,
     addAssetToWorld,
     loadAssetObject,
@@ -2025,6 +2156,9 @@
     setDirectorFreeCamera,
     getCanvas,
     getSelected,
+    getWorldAssetObjects,
+    selectWorldAssetObject,
+    removeWorldAssetObject,
     setSelectedExpression,
     setEnvironmentAnimation,
     startAllEnvironmentAnimations,

@@ -764,3 +764,103 @@ button:active {
     background: #0b1627;
     color: #f4f7ff;
 }
+
+
+/* STEP 28A: Manual Director world character manager */
+.director-world-character-manager {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid rgba(150, 180, 220, .16);
+}
+.director-world-character-list {
+    display: grid;
+    gap: 9px;
+    margin-top: 10px;
+}
+.director-world-character-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px;
+    border: 1px solid rgba(150, 180, 220, .18);
+    border-radius: 12px;
+    background: rgba(10, 25, 45, .48);
+}
+.director-world-character-info {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+}
+.director-world-character-info strong {
+    overflow-wrap: anywhere;
+}
+.director-world-character-info span {
+    color: var(--muted, #9aabc1);
+    font-size: 12px;
+}
+.director-world-character-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+}
+@media (max-width: 600px) {
+    .director-world-character-row {
+        align-items: stretch;
+        flex-direction: column;
+    }
+    .director-world-character-actions > button {
+        flex: 1;
+    }
+}
+
+/* STEP 30K - Easy Object Color Picker */
+#objectColor {
+    width: 100%;
+    min-height: 44px;
+    padding: 4px;
+    border: 1px solid #526b8d;
+    border-radius: 9px;
+    background: #17263a;
+    cursor: pointer;
+}
+
+#objectColor:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}
+
+/* STEP 30M - Quick Object Color Presets */
+.object-color-presets {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+    margin: 10px 0;
+}
+
+.object-color-presets span {
+    width: 100%;
+    font-size: 12px;
+    color: #b9c9df;
+}
+
+.object-color-presets button {
+    min-height: 34px;
+    padding: 6px 11px;
+    border: 1px solid #526b8d;
+    border-radius: 8px;
+    background: #203650;
+    color: #ffffff;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.object-color-presets button:active {
+    transform: scale(.96);
+}
+
+.object-color-presets button:disabled {
+    opacity: .4;
+    cursor: not-allowed;
+}

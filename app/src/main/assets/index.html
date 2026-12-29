@@ -151,6 +151,21 @@
             <label>Rotation Z<input type="number" id="objectRotZ" step="5" value="0"></label>
             <label>Scale<input type="number" id="objectScale" min="0.1" max="20" step="0.1" value="1"></label>
         </div>
+        <div class="transform-grid">
+            <label>Object Color
+                <input type="color" id="objectColor" value="#ffffff" disabled>
+            </label>
+        </div>
+        <div class="object-color-presets">
+            <span>Quick Colors</span>
+            <button type="button" data-object-color="#ffffff" aria-label="White">White</button>
+            <button type="button" data-object-color="#e53935" aria-label="Red">Red</button>
+            <button type="button" data-object-color="#2196f3" aria-label="Blue">Blue</button>
+            <button type="button" data-object-color="#4caf50" aria-label="Green">Green</button>
+            <button type="button" data-object-color="#ffeb3b" aria-label="Yellow">Yellow</button>
+            <button type="button" data-object-color="#8e44ad" aria-label="Purple">Purple</button>
+            <button type="button" data-object-color="#ff9800" aria-label="Orange">Orange</button>
+        </div>
         <div class="object-editor-actions" id="transformModeButtons">
             <button type="button" id="modeSelectPanel">Select</button>
             <button type="button" id="modeMovePanel">Move</button>
@@ -243,6 +258,16 @@
         <button class="primary" id="directorLoadCharacter">＋ Add to World</button>
         <button class="secondary" id="directorDuplicateCharacter">Duplicate</button>
         <button class="secondary" id="directorDeleteCharacter">Remove Selected</button>
+      </div>
+      <div class="director-world-character-manager">
+        <div class="director-section-heading">
+          <h3>Characters in Current World</h3>
+          <button type="button" class="secondary" id="directorRefreshWorldCharacters">↻ Refresh</button>
+        </div>
+        <p class="hint">Current world mein loaded characters select, frame ya remove karo.</p>
+        <div id="directorWorldCharacterList" class="director-world-character-list">
+          <p class="hint">World character list loading...</p>
+        </div>
       </div>
       <div class="director-section-heading"><h3>Character Actions</h3></div>
       <div class="director-action-grid">

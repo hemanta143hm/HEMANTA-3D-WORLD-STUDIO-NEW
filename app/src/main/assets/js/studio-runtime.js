@@ -23,12 +23,105 @@ async function refreshAssetSelectors() {
 async function loadCharacter(id) {
  if(!id) throw new Error('Character select karo');
  if(!viewport()?.addAssetToWorld) throw new Error('Pehle My Worlds me world open karo');
- const object = await viewport().addAssetToWorld(id);
+ const engine = viewport();
+ const object = await engine.addAssetToWorld(id);
+ await engine.flushWorldSave?.();
+ await refreshDirectorWorldCharacters();
  const clips = object.userData.animations || [];
  const select = $('characterClip');
  if (select) { select.replaceChildren(); clips.forEach((clip,index)=>{ const option=document.createElement('option'); option.value=String(index); option.textContent=clip.name || `Animation ${index+1}`; select.append(option); }); if (!clips.length) { const option=document.createElement('option'); option.value='0'; option.textContent='No embedded animations'; select.append(option); } }
  return object;
 }
+async function refreshDirectorWorldCharacters() {
+    const list = $('directorWorldCharacterList');
+    const engine = window.HemantaViewport;
+    if (!list) return;
+
+    list.replaceChildren();
+
+    if (!engine?.getWorldAssetObjects) {
+        list.textContent = '3D world viewport abhi available nahi hai.';
+        return;
+    }
+
+    const objects = engine.getWorldAssetObjects();
+    const assets = await store.all('assets');
+    const characterAssets = new Map(
+        assets.filter(item => item.category === 'Characters')
+              .map(item => [String(item.id), item])
+    );
+
+    const entries = objects
+        .map((object, index) => ({ object, index }))
+        .filter(entry => characterAssets.has(String(entry.object.userData.assetId)));
+
+    if (!entries.length) {
+        const empty = document.createElement('p');
+        empty.className = 'hint';
+        empty.textContent = 'Current world mein abhi koi character loaded nahi hai.';
+        list.append(empty);
+        return;
+    }
+
+    entries.forEach(({ object, index }, number) => {
+        const asset = characterAssets.get(String(object.userData.assetId));
+        const row = document.createElement('div');
+        row.className = 'director-world-character-row';
+
+        const info = document.createElement('div');
+        info.className = 'director-world-character-info';
+
+        const name = document.createElement('strong');
+        name.textContent = object.userData.editorName || asset.name || `Character ${number + 1}`;
+
+        const detail = document.createElement('span');
+        const clips = object.userData.animations || [];
+        detail.textContent = clips.length
+            ? `${clips.length} GLB animation(s)`
+            : 'No embedded animation';
+
+        info.append(name, detail);
+
+        const actions = document.createElement('div');
+        actions.className = 'director-world-character-actions';
+
+        const select = document.createElement('button');
+        select.type = 'button';
+        select.className = 'secondary';
+        select.textContent = 'Select / Focus';
+        select.addEventListener('click', () => {
+            if (engine.selectWorldAssetObject(index)) {
+                engine.frameObjects([object], 1.8);
+                toast('Character selected: ' + name.textContent);
+            }
+        });
+
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'secondary';
+        remove.textContent = 'Remove';
+        remove.addEventListener('click', async () => {
+            if (!engine.removeWorldAssetObject(index)) {
+                toast('Character remove nahi hua. Locked object ko pehle unlock karo.');
+                return;
+            }
+            try {
+                await engine.flushWorldSave?.();
+                await refreshDirectorWorldCharacters();
+                toast('Character current world se remove ho gaya.');
+            } catch (error) {
+                console.error('Character removal save failed:', error);
+                toast('Character remove hua, lekin save fail hua: ' + (error.message || 'Unknown error'));
+            }
+        });
+
+        actions.append(select, remove);
+        row.append(info, actions);
+        list.append(row);
+    });
+}
+
+$('directorRefreshWorldCharacters')?.addEventListener('click', () => refreshDirectorWorldCharacters().catch(error => toast(error.message)));
 $('loadCharacterWorld')?.addEventListener('click',async()=>{try{await loadCharacter($('characterActionAsset').value);toast('Character world me load ho gaya');}catch(e){toast(e.message);}});
 $('directorLoadCharacter')?.addEventListener('click',async()=>{try{await loadCharacter($('manualCharacter').value);toast('Character loaded');}catch(e){toast(e.message);}});
 $('playCharacterAnimation')?.addEventListener('click',()=>{const ok=viewport()?.playSelectedAnimation(Number($('characterClip')?.value)||0,true);toast(ok?'Animation playing':'Selected model me GLTF animation clip nahi mila');});
@@ -1549,6 +1642,18 @@ window.addEventListener('hemanta-worlds-updated', refreshDirectorWorlds);
 document.addEventListener('hemanta-refresh-worlds', refreshDirectorWorlds);
 refreshDirectorWorlds().catch(error => console.error('Director world library:', error));
 
-window.addEventListener('hemanta-assets-updated',refreshAssetSelectors);
+window.addEventListener('hemanta-assets-updated', () => {
+    refreshAssetSelectors().catch(error =>
+        console.error('Character selector refresh failed:', error)
+    );
+    refreshDirectorWorldCharacters().catch(error =>
+        console.error('World character list refresh failed:', error)
+    );
+});
 refreshAssetSelectors().catch(console.error);
 })();
+
+document.addEventListener('hemanta-world-opened', () => {
+    setTimeout(() => refreshDirectorWorldCharacters().catch(error => console.warn(error)), 250);
+});
+refreshDirectorWorldCharacters().catch(() => {});

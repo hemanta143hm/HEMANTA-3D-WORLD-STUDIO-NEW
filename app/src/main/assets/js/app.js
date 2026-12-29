@@ -164,6 +164,8 @@ async function renderAssets() {
                         throw new Error('3D viewport available nahi hai');
                     }
                     await viewport.addAssetToWorld(asset.id);
+                    await viewport.flushWorldSave?.();
+                    window.dispatchEvent(new Event('hemanta-assets-updated'));
                     toast('Model added to World: ' + asset.name);
                 } catch (error) {
                     console.error('Add to World failed:', error);
