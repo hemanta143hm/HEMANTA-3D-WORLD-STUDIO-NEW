@@ -864,3 +864,15 @@ button:active {
     opacity: .4;
     cursor: not-allowed;
 }
+
+/* Original Studio workspace inside Manual Director */
+#page-manual { padding: 0 !important; overflow: hidden !important; }
+#page-manual > :not(#originalManualStudioFrame) { display: none !important; }
+#originalManualStudioFrame {
+  display: block;
+  width: 100%;
+  height: calc(100vh - 110px);
+  min-height: 620px;
+  border: 0;
+  background: #080f1c;
+}
