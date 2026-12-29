@@ -39,7 +39,7 @@ aside.controls > section.panel:first-child .world-selector button[data-world] {
 <main class="app">
   <header class="topbar">
     <div><p class="eyebrow">CREATE • DIRECT • ANIMATE • RECORD</p><h1>🎬 3D Cartoon Studio <span>V8 Anime</span></h1></div>
-    <div class="status" id="status">Loading 3D studio…</div>
+    <div class="status" id="status">Loading 3D studio…</div><button type="button" id="openCharacterLibrary" style="padding:9px 13px;border:1px solid #456080;border-radius:10px;background:#18263a;color:#fff;font-weight:700;cursor:pointer">♟ Character Library</button>
   </header>
   <section class="workspace">
     <div class="stage-column">
@@ -261,4 +261,26 @@ aside.controls > section.panel:first-child .world-selector button[data-world] {
 <script type="module" src="./js/story.js"></script>
 <script type="module" src="./js/fx.js"></script>
 <script src="./js/errors.js"></script>
+<script>
+(function(){
+  function openLibrary(){
+    try {
+      const button = window.parent.document.querySelector('#nav [data-page="characters"]');
+      if (button) button.click();
+    } catch(error) {
+      console.warn("Character Library navigation unavailable", error);
+    }
+  }
+
+  document.getElementById("openCharacterLibrary")?.addEventListener("click", openLibrary);
+
+  document.addEventListener("click", function(event){
+    const shortcut = event.target.closest('[data-go="characters"]');
+    if (shortcut) {
+      event.preventDefault();
+      openLibrary();
+    }
+  });
+})();
+</script>
 </body></html>
