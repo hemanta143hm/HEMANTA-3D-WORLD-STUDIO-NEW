@@ -1104,38 +1104,65 @@
     }
   }
 
-  async function importModel(file) {
-    if (!file || !initialized) return;
+  async function importModel(fileList) {
+    const files = Array.from(fileList || []).filter(file => file && file.name);
+    if (!files.length || !initialized) return;
 
-    const extension = file.name.split('.').pop().toLowerCase();
-    if (!['glb', 'gltf'].includes(extension)) {
-      status('GLB/GLTF model select karo. GLTF dependencies ke liye Asset Library use karo.');
+    const modelIndex = files.findIndex(file => /\.(glb|gltf)$/i.test(file.name));
+    if (modelIndex < 0) {
+      status('GLB/GLTF file ke saath BIN aur texture files select karo.');
       return;
     }
 
-    try {
-      const asset = {
-        id: crypto.randomUUID(),
-        importBatchId: crypto.randomUUID(),
-        relativePath: file.name,
-        name: file.name,
-        category: 'model',
-        mime: file.type || (extension === 'glb' ? 'model/gltf-binary' : 'model/gltf+json'),
-        size: file.size,
-        blob: file,
-        addedAt: Date.now()
-      };
+    const modelFile = files[modelIndex];
+    const batchId = crypto.randomUUID();
+    const savedIds = [];
+    const mimeTypes = {
+      glb: 'model/gltf-binary',
+      gltf: 'model/gltf+json',
+      bin: 'application/octet-stream',
+      png: 'image/png',
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+      webp: 'image/webp'
+    };
 
-      await window.HemantaStorage.put('assets', asset);
-      await loadAssetObject(asset.id, true);
-      status('Model imported and saved: ' + file.name);
+    try {
+      for (const file of files) {
+        const ext = file.name.split('.').pop().toLowerCase();
+        const asset = {
+          id: crypto.randomUUID(),
+          importBatchId: batchId,
+          relativePath: file.webkitRelativePath || file.name,
+          name: file.name,
+          category: file === modelFile ? 'model' : 'Objects & Props',
+          mime: file.type || mimeTypes[ext] || 'application/octet-stream',
+          size: file.size,
+          blob: file,
+          addedAt: Date.now()
+        };
+
+        await window.HemantaStorage.put('assets', asset);
+        savedIds.push(asset.id);
+      }
+
+      await loadAssetObject(savedIds[modelIndex], true);
+      status('Model imported with companion files: ' + modelFile.name);
       window.dispatchEvent(new Event('hemanta-assets-updated'));
     } catch (error) {
       console.error('Model import failed:', error);
-      status('Model import failed: ' + (error.message || 'Unknown error'));
+
+      for (const id of savedIds) {
+        try {
+          await window.HemantaStorage.remove('assets', id);
+        } catch (cleanupError) {
+          console.warn('Import cleanup failed:', cleanupError);
+        }
+      }
+
+      status('Import failed: ' + (error.message || 'Check model files.'));
     }
   }
-
   async function loadAssetObject(assetId, addToScene = true) {
     const assets = await window.HemantaStorage.all('assets');
     const asset = assets.find(item => item.id === assetId);
@@ -1259,6 +1286,7 @@
     return object;
   }
 
+
   function followObject(mode) {
     if (!selected || !camera || !controls) return false;
     if (mode === 'free') { cameraFollow = null; controls.enabled = true; return true; }
@@ -1376,7 +1404,7 @@
     });
 
     $('model3DInput')?.addEventListener('change', event => {
-      importModel(event.target.files?.[0]);
+      importModel(event.target.files);
       event.target.value = '';
     });
 
