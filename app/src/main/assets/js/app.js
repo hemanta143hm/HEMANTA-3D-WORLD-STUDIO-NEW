@@ -530,11 +530,76 @@ $('#graphics')?.addEventListener('change', async event => {
 $('#exportBackup')?.addEventListener('click', exportBackup);
 $('#importBackup')?.addEventListener('change', importBackup);
 
+
+/* Gemini key setup: Android Keystore-backed storage */
+function setupGeminiKeyUI() {
+    const overlay = $('#geminiSetupOverlay');
+    const input = $('#geminiApiKeyInput');
+    const status = $('#geminiKeyStatus');
+    const saveButton = $('#geminiTestSave');
+
+    if (!overlay || !input || !status || !saveButton) return;
+
+    const native = window.HemantaNative;
+    const show = () => {
+        status.textContent = 'API key device par encrypted save hogi.';
+        input.value = '';
+        overlay.hidden = false;
+    };
+
+    if (!native) {
+        status.textContent = 'Android app mein key setup available hai. Browser mode mein native secure storage nahi mila.';
+        $('#geminiManageKey')?.addEventListener('click', show);
+        return;
+    }
+
+    if (!native.hasGeminiKey()) show();
+
+    $('#geminiManageKey')?.addEventListener('click', show);
+    $('#geminiSkip')?.addEventListener('click', () => {
+        overlay.hidden = true;
+    });
+
+    saveButton.addEventListener('click', () => {
+        const key = input.value.trim();
+        if (!key) {
+            status.textContent = 'Pehle API key enter karo.';
+            return;
+        }
+
+        saveButton.disabled = true;
+        status.textContent = 'Gemini connection test ho raha hai...';
+
+        try {
+            const result = native.testGeminiKey(key);
+            if (result !== 'OK') {
+                status.textContent = result.replace(/^ERROR:\s*/, 'Connection failed: ');
+                return;
+            }
+
+            if (!native.saveGeminiKey(key)) {
+                status.textContent = 'Encrypted storage mein key save nahi ho payi.';
+                return;
+            }
+
+            input.value = '';
+            status.textContent = 'Gemini API key successfully tested and saved on this device.';
+            overlay.hidden = true;
+            toast('Gemini API key saved securely');
+        } catch (error) {
+            status.textContent = 'Setup failed: ' + (error.message || 'Unknown error');
+        } finally {
+            saveButton.disabled = false;
+        }
+    });
+}
+
 /* Initial dashboard loading */
 async function start() {
     try {
         await renderRecent();
         await renderAssets();
+        setupGeminiKeyUI();
 
         const setting = (await all('settings'))
             .find(item => item.key === 'graphics');

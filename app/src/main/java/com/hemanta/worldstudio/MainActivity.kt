@@ -9,15 +9,126 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebSettings
 import android.webkit.ValueCallback
+import android.webkit.JavascriptInterface
 import android.view.ViewGroup
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import java.net.HttpURLConnection
+import java.net.URL
 
 class MainActivity : Activity() {
-
     private lateinit var webView: WebView
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
 
     companion object {
         private const val FILE_CHOOSER_REQUEST = 1001
+    }
+
+    private inner class GeminiBridge {
+        private val alias = "HemantaGeminiApiKey"
+        private val prefs by lazy {
+            getSharedPreferences("hemanta_gemini_secure", MODE_PRIVATE)
+        }
+
+        private fun secretKey(): SecretKey {
+            val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val existing = store.getKey(alias, null) as? SecretKey
+            if (existing != null) return existing
+
+            val generator = KeyGenerator.getInstance(
+                KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore"
+            )
+            generator.init(
+                KeyGenParameterSpec.Builder(
+                    alias,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setRandomizedEncryptionRequired(true)
+                    .build()
+            )
+            return generator.generateKey()
+        }
+
+        @JavascriptInterface
+        fun saveGeminiKey(value: String): Boolean {
+            return try {
+                if (value.isBlank() || value.length > 512) return false
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+                val encrypted = cipher.doFinal(value.trim().toByteArray(Charsets.UTF_8))
+                val combined = cipher.iv + encrypted
+                prefs.edit().putString(
+                    "encrypted_key",
+                    Base64.encodeToString(combined, Base64.NO_WRAP)
+                ).commit()
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun getGeminiKey(): String {
+            return try {
+                val stored = prefs.getString("encrypted_key", null) ?: return ""
+                val combined = Base64.decode(stored, Base64.NO_WRAP)
+                if (combined.size <= 12) return ""
+                val iv = combined.copyOfRange(0, 12)
+                val encrypted = combined.copyOfRange(12, combined.size)
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(
+                    Cipher.DECRYPT_MODE,
+                    secretKey(),
+                    GCMParameterSpec(128, iv)
+                )
+                String(cipher.doFinal(encrypted), Charsets.UTF_8)
+            } catch (_: Exception) {
+                ""
+            }
+        }
+
+        @JavascriptInterface
+        fun hasGeminiKey(): Boolean = getGeminiKey().isNotEmpty()
+
+        @JavascriptInterface
+        fun clearGeminiKey(): Boolean {
+            return prefs.edit().remove("encrypted_key").commit()
+        }
+
+        @JavascriptInterface
+        fun testGeminiKey(value: String): String {
+            var connection: HttpURLConnection? = null
+            return try {
+                if (value.isBlank() || value.length > 512) return "ERROR: Invalid API key"
+                connection = (URL(
+                    "https://generativelanguage.googleapis.com/v1beta/models"
+                ).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 12000
+                    readTimeout = 12000
+                    setRequestProperty("x-goog-api-key", value.trim())
+                }
+                val code = connection.responseCode
+                if (code == 200) {
+                    "OK"
+                } else {
+                    val stream = connection.errorStream
+                    val detail = stream?.bufferedReader()?.use { it.readText() } ?: ""
+                    "ERROR: HTTP $code " + detail.take(250)
+                }
+            } catch (e: Exception) {
+                "ERROR: " + (e.message ?: "Connection failed")
+            } finally {
+                connection?.disconnect()
+            }
+        }
     }
 
     @Suppress("SetJavaScriptEnabled")
@@ -31,14 +142,12 @@ class MainActivity : Activity() {
         )
 
         webView.webViewClient = WebViewClient()
-
         webView.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(
                 view: WebView,
                 callback: ValueCallback<Array<Uri>>,
                 params: FileChooserParams
             ): Boolean {
-
                 filePathCallback?.onReceiveValue(null)
                 filePathCallback = callback
 
@@ -80,6 +189,7 @@ class MainActivity : Activity() {
             cacheMode = WebSettings.LOAD_DEFAULT
         }
 
+        webView.addJavascriptInterface(GeminiBridge(), "HemantaNative")
         webView.setBackgroundColor(android.graphics.Color.rgb(10, 14, 24))
         setContentView(webView)
 
@@ -97,14 +207,10 @@ class MainActivity : Activity() {
         data: Intent?
     ) {
         super.onActivityResult(requestCode, resultCode, data)
-
         if (requestCode == FILE_CHOOSER_REQUEST) {
             val results = if (resultCode == RESULT_OK) {
                 WebChromeClient.FileChooserParams.parseResult(resultCode, data)
-            } else {
-                null
-            }
-
+            } else null
             filePathCallback?.onReceiveValue(results)
             filePathCallback = null
         }
@@ -117,11 +223,8 @@ class MainActivity : Activity() {
 
     @Deprecated("Legacy back navigation")
     override fun onBackPressed() {
-        if (webView.canGoBack()) {
-            webView.goBack()
-        } else {
-            super.onBackPressed()
-        }
+        if (webView.canGoBack()) webView.goBack()
+        else super.onBackPressed()
     }
 
     override fun onDestroy() {
