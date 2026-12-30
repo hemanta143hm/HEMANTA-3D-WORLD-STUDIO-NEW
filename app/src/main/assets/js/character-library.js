@@ -42,11 +42,12 @@ function setStatus(message){
 }
 
 function addLights(){
- scene.add(new THREE.HemisphereLight(0xffffff,0xc8d1dc,2.1));
- const light=new THREE.DirectionalLight(0xffffff,2.4);
+ // Balanced lighting for imported GLB/GLTF character materials.
+ scene.add(new THREE.HemisphereLight(0xffffff,0x667080,.85));
+ const light=new THREE.DirectionalLight(0xffffff,1.15);
  light.position.set(4,8,6);
  scene.add(light);
- const fill=new THREE.DirectionalLight(0xd9e8ff,.7);
+ const fill=new THREE.DirectionalLight(0xd9e8ff,.30);
  fill.position.set(-5,3,-4);
  scene.add(fill);
 }
@@ -57,7 +58,7 @@ function initStage(){
  if(!host || !window.THREE) return;
 
  scene=new THREE.Scene();
- scene.background=new THREE.Color(0xffffff);
+ scene.background=new THREE.Color(0x252b3a);
 
  camera=new THREE.PerspectiveCamera(35,1,.1,1000);
  camera.position.set(0,2.1,6);
@@ -2082,7 +2083,7 @@ function open(page){
 
  if(!scene && window.THREE){
   scene=new THREE.Scene();
-  scene.background=new THREE.Color(0xffffff);
+  scene.background=new THREE.Color(0x252b3a);
   camera=new THREE.PerspectiveCamera(35,1,.1,1000);
   camera.position.set(0,2.1,6);
  }
