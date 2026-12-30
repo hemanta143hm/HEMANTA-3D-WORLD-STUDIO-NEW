@@ -62,11 +62,18 @@ function initStage(){
  camera=new THREE.PerspectiveCamera(35,1,.1,1000);
  camera.position.set(0,2.1,6);
 
+ try{
  renderer=new THREE.WebGLRenderer({
   antialias:window.devicePixelRatio<2,
   alpha:false,
   powerPreference:'high-performance'
  });
+}catch(error){
+ console.error('Character Library WebGL initialization failed:',error);
+ const loading=$('clLoading');
+ if(loading) loading.textContent='3D renderer unavailable. Check WebGL support.';
+ return;
+}
  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));
  renderer.setSize(host.clientWidth||600,host.clientHeight||450);
  host.appendChild(renderer.domElement);
@@ -183,41 +190,66 @@ function allCharacters(){
  return characters.concat(imported);
 }
 
+
 function renderManager(){
  const list=$('clCharacterList');
  if(!list) return;
- const search=($('clSearch')?.value||'').toLowerCase();
+
+ const search=($('clSearch')?.value||'').trim().toLowerCase();
  list.innerHTML='';
+
  allCharacters().filter(c=>c.name.toLowerCase().includes(search)).forEach(c=>{
   const row=document.createElement('div');
   row.className='cl-character-row';
+  if(selected===c) row.classList.add('active');
+  if(!c.enabled) row.classList.add('is-disabled');
+
   const choose=document.createElement('button');
   choose.type='button';
   choose.className='cl-character-select';
   choose.textContent=c.name;
   choose.disabled=!c.enabled;
   choose.addEventListener('click',()=>showCharacter(c));
+
   const toggle=document.createElement('button');
   toggle.type='button';
-  toggle.textContent=c.enabled?'ON':'OFF';
   toggle.className='cl-character-enable';
+  toggle.textContent=c.enabled?'ON':'OFF';
+
   toggle.addEventListener('click',()=>{
    c.enabled=!c.enabled;
    setEnabled(c.name,c.enabled);
+
    if(!c.enabled && selected===c){
     if(transform) transform.detach();
     c.root.visible=false;
     selected=null;
     selectedObject=null;
+    playing=false;
+    if($('clPlay')) $('clPlay').textContent='Play';
     if($('clCharacterName')) $('clCharacterName').textContent='Select Character';
-    setStatus('Character disabled');
+    const next=allCharacters().find(item=>item.enabled);
+    if(next) showCharacter(next);
+    else setStatus('All characters are disabled');
+   }else if(c.enabled && !selected){
+    showCharacter(c);
    }
+
    renderManager();
   });
+
   row.append(choose,toggle);
   list.appendChild(row);
  });
+
+ if(!list.children.length){
+  const empty=document.createElement('div');
+  empty.className='cl-empty';
+  empty.textContent=search?'No matching characters':'No characters available';
+  list.appendChild(empty);
+ }
 }
+
 
 function getPart(item,part){
  const source=item?.source || item;
@@ -793,19 +825,51 @@ function bindUI(){
  });
 }
 
+
 function open(page){
  if(page!=='characters') return;
+
+ const manager=$('clManager');
+ if(manager) manager.classList.add('open');
+
  initStage();
- if(!initialized) return;
+
+ if(!scene && window.THREE){
+  scene=new THREE.Scene();
+  scene.background=new THREE.Color(0xffffff);
+  camera=new THREE.PerspectiveCamera(35,1,.1,1000);
+  camera.position.set(0,2.1,6);
+ }
+ if(!initialized) setStatus('3D preview unavailable — character manager is available');
+ if(!scene){
+  setStatus('3D scene unavailable');
+  return;
+ }
+
  if(!characters.length){
   loadBuiltIn();
   renderManager();
-  if(characters.length){
-   const first=characters.find(c=>c.enabled);
+
+  const loading=$('clLoading');
+  if(loading) loading.style.display='none';
+
+  const first=characters.find(c=>c.enabled);
+  if(first) showCharacter(first);
+  else setStatus('Enable a character from the Characters list');
+
+  restoreImported();
+ }else{
+  renderManager();
+
+  const loading=$('clLoading');
+  if(loading) loading.style.display='none';
+
+  if(!selected){
+   const first=allCharacters().find(c=>c.enabled);
    if(first) showCharacter(first);
   }
-  restoreImported();
  }
+
  setTimeout(()=>{
   if(renderer && $('clStage')){
    const host=$('clStage');
@@ -815,6 +879,7 @@ function open(page){
   }
  },100);
 }
+
 
 bindUI();
 
