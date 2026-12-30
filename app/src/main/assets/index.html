@@ -214,6 +214,73 @@
   </div>
  </div>
 
+
+ <div id="clStudioNavigation" class="cl-studio-navigation">
+ <button type="button" data-cl-target="clQuickActions">Home</button>
+ <button type="button" data-cl-target="clAppearanceTools">Appearance</button>
+ <button type="button" data-cl-target="clPoseLibrary">Poses</button>
+ <button type="button" data-cl-target="clKeyframeTimeline">Timeline</button>
+ <button type="button" data-cl-target="clTransformQuickActions">Transform</button>
+</div>
+<section id="clStudioDashboard" class="cl-studio-dashboard">
+ <div class="cl-dashboard-heading">
+  <strong>CHARACTER STUDIO</strong>
+  <span id="clDashboardStatus">Ready</span>
+ </div>
+ <div class="cl-dashboard-grid">
+  <div class="cl-dashboard-card">
+   <small>Total Characters</small>
+   <strong id="clDashboardTotal">0</strong>
+  </div>
+  <div class="cl-dashboard-card">
+   <small>Imported</small>
+   <strong id="clDashboardImported">0</strong>
+  </div>
+  <div class="cl-dashboard-card">
+   <small>Selected</small>
+   <strong id="clDashboardSelected">None</strong>
+  </div>
+ </div>
+</section>
+<section id="clEasyCharacterControls" class="cl-easy-controls">
+ <div class="cl-easy-controls-heading">
+  <strong>QUICK CHARACTER CONTROLS</strong>
+  <span>Simple tools</span>
+ </div>
+ <div class="cl-easy-controls-grid">
+  <button type="button" id="clEasyResetTransform">Reset Transform</button>
+  <button type="button" id="clEasyCenterCharacter">Center Character</button>
+  <button type="button" id="clEasyFocusCharacter">Focus Character</button>
+ </div>
+ <p id="clEasyControlStatus" aria-live="polite">Select a character to use these controls.</p>
+</section>
+
+<section class="cl-quick-section" id="clQuickActions">
+  <div class="cl-quick-heading">
+   <div><span class="eyebrow">CHARACTER WORKSHOP</span><h3>Character Studio Tools</h3>
+   <p>Character create, import aur animation ke tools ek jagah.</p></div>
+  </div>
+  <div class="cl-quick-grid">
+   <button type="button" class="cl-quick-card" data-cl-action="manager">
+    <span>♟</span><strong>My Characters</strong><small>Character select aur manage karo</small>
+   </button>
+   <button type="button" class="cl-quick-card" data-cl-action="import">
+    <span>＋</span><strong>Import 3D Model</strong><small>GLB / GLTF character import karo</small>
+   </button>
+   <button type="button" class="cl-quick-card" data-cl-action="timeline">
+    <span>⌁</span><strong>Pose & Keyframes</strong><small>Body parts move karke keyframes banao</small>
+   </button>
+   <button type="button" class="cl-quick-card" data-cl-action="ai">
+    <span>✦</span><strong>AI Animation</strong><small>Text prompt se motion generate karo</small>
+   </button>
+   <button type="button" class="cl-quick-card" data-cl-action="properties">
+    <span>⚙</span><strong>Body Controls</strong><small>Body part aur transform controls</small>
+   </button>
+   <button type="button" class="cl-quick-card" data-cl-action="director">
+    <span>🎬</span><strong>Use in Director</strong><small>Manual Director mein character bhejo</small>
+   </button>
+  </div>
+ </section>
  <div class="cl-workspace">
   <div class="cl-stage-column">
    <div class="cl-stage" id="clStage">
@@ -277,7 +344,17 @@
     <button id="clManagerClose">×</button>
    </div>
    <input id="clSearch" class="search" placeholder="Search characters…">
-   <div class="cl-character-list" id="clCharacterList"></div>
+   <div id="clCharacterSearchPanel" class="cl-character-search-panel">
+ <input id="clCharacterSearch" type="search"
+  placeholder="Search characters..." autocomplete="off">
+ <select id="clCharacterFilter">
+  <option value="all">All Characters</option>
+  <option value="imported">Imported</option>
+  <option value="builtin">Built-in</option>
+ </select>
+ <span id="clCharacterSearchCount" aria-live="polite"></span>
+</div>
+<div class="cl-character-list" id="clCharacterList"></div>
   </aside>
  </div>
 
@@ -301,6 +378,107 @@
     <option value="ankles">Left Foot</option>
     <option value="ankles2">Right Foot</option>
    </select>
+  </div>
+
+  <div class="cl-property-section cl-inspector">
+   <span class="eyebrow">BODY CUSTOMIZER</span>
+   <strong>Position</strong>
+   <div class="cl-inspector-grid">
+    <label>X<input id="clInspectorPositionX" type="number" step="0.05"></label>
+    <label>Y<input id="clInspectorPositionY" type="number" step="0.05"></label>
+    <label>Z<input id="clInspectorPositionZ" type="number" step="0.05"></label>
+   </div>
+   <strong>Rotation (degrees)</strong>
+   <div class="cl-inspector-grid">
+    <label>X<input id="clInspectorRotationX" type="number" step="5"></label>
+    <label>Y<input id="clInspectorRotationY" type="number" step="5"></label>
+    <label>Z<input id="clInspectorRotationZ" type="number" step="5"></label>
+   </div>
+   <strong>Scale</strong>
+   <div class="cl-inspector-grid">
+    <label>X<input id="clInspectorScaleX" type="number" min="0.01" step="0.05"></label>
+    <label>Y<input id="clInspectorScaleY" type="number" min="0.01" step="0.05"></label>
+    <label>Z<input id="clInspectorScaleZ" type="number" min="0.01" step="0.05"></label>
+   </div>
+   <strong>Material Color</strong>
+   <label class="cl-inspector-color">Selected part color
+    <input id="clInspectorColor" type="color" value="#ffffff">
+   </label>
+   <small>Changes selected body part in the 3D preview.</small>
+  </div>
+  <div class="cl-property-section cl-appearance-tools" id="clAppearanceTools">
+   <span class="eyebrow">CHARACTER APPEARANCE</span>
+   <label>Skin <input id="clSkinColor" type="color" value="#c98f68"></label>
+   <button type="button" class="secondary" id="clApplySkin">Apply Skin</button>
+   <label>Hair <input id="clHairColor" type="color" value="#30231e"></label>
+   <button type="button" class="secondary" id="clApplyHair">Apply Hair</button>
+   <div class="cl-appearance-actions">
+    <button type="button" class="secondary" id="clResetPart">Reset Selected Part</button>
+    <button type="button" class="primary" id="clSaveAppearance">Save Appearance</button>
+   </div>
+   <div class="cl-transform-quick-actions" id="clTransformQuickActions">
+    <button type="button" class="secondary" id="clCopyTransform">Copy Transform</button>
+    <button type="button" class="secondary" id="clPasteTransform">Paste Transform</button>
+    <button type="button" class="secondary" id="clMirrorTransform">Mirror X</button>
+   </div>
+   <div class="cl-pose-library" id="clPoseLibrary">
+    <div class="cl-pose-heading">
+     <strong>POSE LIBRARY</strong>
+     <button type="button" class="primary" id="clSavePose">Save Pose</button>
+    </div>
+    <input id="clPoseName" type="text" maxlength="40" placeholder="Pose name (e.g. Walking)">
+    <select id="clPoseCategoryFilter">
+     <option value="All">All Categories</option>
+     <option value="Standing">Standing</option>
+     <option value="Walking">Walking</option>
+     <option value="Running">Running</option>
+     <option value="Sitting">Sitting</option>
+     <option value="Custom">Custom</option>
+    </select>
+    <input id="clPoseSearch" type="search" placeholder="Search saved poses...">
+    <select id="clNewPoseCategory">
+     <option value="Custom">New Pose: Custom</option>
+     <option value="Standing">Standing</option>
+     <option value="Walking">Walking</option>
+     <option value="Running">Running</option>
+     <option value="Sitting">Sitting</option>
+    </select>
+    <div class="cl-pose-manage">
+     <button type="button" class="secondary" id="clExportPoses">Export JSON</button>
+     <button type="button" class="secondary" id="clImportPoses">Import JSON</button>
+     <input type="file" id="clImportPoseFile" accept=".json,application/json" hidden>
+    </div>
+    <div id="clPoseLibraryStats" class="cl-pose-stats">
+ <span><strong id="clPoseTotal">0</strong> Saved Poses</span>
+ <span><strong id="clPoseCategories">0</strong> Categories</span>
+</div>
+<div id="clPoseList" class="cl-pose-list">
+     <small>No saved poses yet.</small>
+     <div class="cl-keyframe-editor" id="clKeyframeTimeline">
+     <strong>KEYFRAME TIMELINE</strong>
+     <div class="cl-keyframe-actions">
+      <button type="button" class="primary" id="clAddPoseKeyframe">Add Frame</button>
+      <button type="button" class="secondary" id="clPlayKeyframes">Play Timeline</button>
+      <button type="button" class="secondary" id="clStopKeyframes">Stop</button>
+     </div>
+     <div class="cl-keyframe-track" id="clKeyframeTrack">
+      <small>No keyframes added.</small>
+     </div>
+     <button type="button" class="secondary" id="clClearKeyframes">Clear Timeline</button>
+     <button type="button" class="secondary" id="clDeleteSelectedKeyframe">Delete Selected Frame</button>
+     <div class="cl-pose-history-actions">
+      <button type="button" class="secondary" id="clPoseUndo">Undo</button>
+      <button type="button" class="secondary" id="clPoseRedo">Redo</button>
+     </div>
+    </div>
+    <div class="cl-pose-animation-controls">
+     <label for="clPoseDuration">Animation Duration (seconds)</label>
+     <input id="clPoseDuration" type="number" min="0.2" max="10" step="0.1" value="1.5">
+     <button type="button" class="secondary" id="clStopPoseAnimation">Stop Animation</button>
+    </div>
+   </div>
+   </div>
+   <small id="clAppearanceStatus">Skin/Hair presets mesh names ke hisaab se apply honge.</small>
   </div>
   <div class="cl-property-section">
    <span class="eyebrow">TRANSFORM</span>

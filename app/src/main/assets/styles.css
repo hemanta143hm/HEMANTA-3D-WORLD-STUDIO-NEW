@@ -956,3 +956,563 @@ button:active {
  .character-editor-tools button{font-size:12px;padding:8px}
  .cl-properties{gap:10px}
 }
+
+
+/* Character Studio Quick Actions */
+.cl-quick-section{margin:0 0 16px;padding:15px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.cl-quick-heading{margin-bottom:12px}
+.cl-quick-heading h3{margin:5px 0;font-size:18px}
+.cl-quick-heading p{margin:4px 0;color:var(--muted);font-size:12px}
+.cl-quick-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.cl-quick-card{display:flex;flex-direction:column;align-items:flex-start;gap:7px;min-width:0;text-align:left;padding:13px;border:1px solid var(--line);border-radius:11px;background:var(--panel2);color:var(--text);cursor:pointer}
+.cl-quick-card>span{display:grid;place-items:center;width:34px;height:34px;border-radius:9px;background:#29294b;color:#b8adff;font-size:20px}
+.cl-quick-card strong{font-size:13px}
+.cl-quick-card small{font-size:11px;line-height:1.45;color:var(--muted)}
+.cl-quick-card:active{transform:scale(.98)}
+@media(max-width:650px){.cl-quick-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cl-quick-card{padding:11px}}
+
+
+/* Character Body Customizer */
+.cl-inspector{display:grid;gap:10px}
+.cl-inspector>strong{font-size:12px;color:var(--text);margin-top:5px}
+.cl-inspector-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.cl-inspector-grid label,.cl-inspector-color{display:grid;gap:5px;color:var(--muted);font-size:11px}
+.cl-inspector-grid input{width:100%;min-width:0;padding:9px 5px;background:#101a2a;color:var(--text);border:1px solid var(--line);border-radius:7px}
+.cl-inspector-color input{width:100%;height:38px;padding:3px;background:var(--panel2);border:1px solid var(--line);border-radius:7px}
+.cl-inspector>small{font-size:10px;color:var(--muted)}
+
+/* Character Studio Appearance Patch 4 */
+.cl-appearance-tools{align-items:flex-start!important;flex-direction:column!important;width:100%;gap:9px!important}
+.cl-appearance-tools>label{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;font-size:12px;color:var(--text)}
+.cl-appearance-tools input[type=color]{width:54px;height:32px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
+.cl-appearance-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}
+.cl-appearance-tools button{min-height:34px}
+.cl-appearance-tools small{color:var(--muted);font-size:10px;line-height:1.45}
+
+/* Character Studio Patch 5 - Pose tools */
+.cl-transform-quick-actions{
+ display:grid;
+ grid-template-columns:1fr 1fr;
+ gap:7px;
+ width:100%;
+ margin-top:5px;
+}
+.cl-transform-quick-actions button{
+ min-height:34px;
+ font-size:11px;
+}
+.cl-transform-quick-actions #clMirrorTransform{
+ grid-column:1/-1;
+}
+
+/* Character Studio Patch 6 - Pose Library */
+.cl-pose-library{
+ display:flex;
+ flex-direction:column;
+ gap:8px;
+ margin-top:12px;
+ padding:10px;
+ border:1px solid var(--border-color,rgba(255,255,255,.12));
+ border-radius:10px;
+}
+.cl-pose-heading{
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ gap:8px;
+}
+.cl-pose-heading strong{font-size:11px;letter-spacing:1px}
+.cl-pose-heading button{font-size:11px;min-height:32px}
+.cl-pose-library input{
+ width:100%;
+ min-width:0;
+ box-sizing:border-box;
+}
+.cl-pose-list{
+ display:flex;
+ flex-direction:column;
+ gap:6px;
+}
+.cl-pose-row{
+ display:grid;
+ grid-template-columns:minmax(0,1fr) auto auto;
+ gap:5px;
+ align-items:center;
+}
+.cl-pose-row span{
+ overflow:hidden;
+ text-overflow:ellipsis;
+ white-space:nowrap;
+ font-size:11px;
+}
+.cl-pose-row button{font-size:10px;min-height:30px}
+
+/* Patch 8 - Pose Animation */
+.cl-pose-animation-controls{
+ display:flex;
+ flex-direction:column;
+ gap:6px;
+ margin-top:7px;
+}
+.cl-pose-animation-controls label{
+ font-size:11px;
+ opacity:.8;
+}
+.cl-pose-animation-controls input{
+ width:100%;
+ box-sizing:border-box;
+}
+.cl-pose-animation-controls button{
+ min-height:32px;
+ font-size:11px;
+}
+.cl-pose-row{
+ grid-template-columns:minmax(0,1fr) auto auto auto;
+}
+
+/* Patch 10 - Keyframe Timeline */
+.cl-keyframe-editor{
+ display:flex;
+ flex-direction:column;
+ gap:8px;
+ margin-top:10px;
+ padding:10px;
+ border:1px solid var(--border-color,rgba(255,255,255,.12));
+ border-radius:10px;
+}
+.cl-keyframe-editor strong{
+ font-size:11px;
+ letter-spacing:1px;
+}
+.cl-keyframe-actions{
+ display:grid;
+ grid-template-columns:1fr 1fr;
+ gap:6px;
+}
+.cl-keyframe-actions button{
+ min-height:32px;
+ font-size:10px;
+}
+.cl-keyframe-track{
+ display:flex;
+ gap:7px;
+ overflow-x:auto;
+ padding:7px 2px;
+ min-height:45px;
+}
+.cl-keyframe-item{
+ min-width:48px;
+ min-height:38px;
+ border:1px solid rgba(255,255,255,.2);
+ border-radius:7px;
+ padding:5px;
+ font-size:10px;
+}
+.cl-keyframe-item.active{
+ outline:2px solid var(--accent,#7c8cff);
+}
+
+/* Patch 11 - Keyframe selection */
+.cl-keyframe-item.selected{
+ outline:2px solid var(--accent,#7c8cff);
+ background:rgba(124,140,255,.18);
+}
+
+/* Patch 12 - Pose Undo Redo */
+.cl-pose-history-actions{
+ display:grid;
+ grid-template-columns:1fr 1fr;
+ gap:7px;
+}
+.cl-pose-history-actions button{min-height:34px}
+
+/* Patch 13 - Pose search and categories */
+.cl-pose-library select,
+.cl-pose-library input{
+ width:100%;
+ min-width:0;
+ box-sizing:border-box;
+}
+
+/* Patch 14 - Pose management */
+.cl-pose-manage{
+ display:grid;
+ grid-template-columns:1fr 1fr;
+ gap:7px;
+ margin:6px 0;
+}
+.cl-pose-manage button{min-height:32px;font-size:10px}
+
+/* PATCH 15 - PREMIUM POSE LIBRARY */
+.cl-pose-library{
+ width:100%;
+ box-sizing:border-box;
+ background:rgba(120,130,170,.055);
+ border:1px solid rgba(150,160,200,.17);
+ border-radius:12px;
+ padding:12px;
+ gap:10px;
+}
+.cl-pose-heading strong{
+ font-size:12px;
+ letter-spacing:1.2px;
+}
+.cl-pose-heading button{
+ border-radius:8px;
+ padding:7px 12px;
+}
+.cl-pose-library input,
+.cl-pose-library select{
+ min-height:37px;
+ padding:8px 10px;
+ border-radius:8px;
+ border:1px solid rgba(150,160,200,.2);
+ background:rgba(100,110,145,.09);
+ color:inherit;
+}
+.cl-pose-list{
+ max-height:340px;
+ overflow-y:auto;
+ overscroll-behavior:contain;
+ padding:2px;
+}
+.cl-pose-row{
+ display:grid;
+ grid-template-columns:minmax(0,1fr) auto auto;
+ align-items:center;
+ gap:5px;
+ padding:7px;
+ border:1px solid rgba(150,160,200,.15);
+ border-radius:9px;
+ background:rgba(120,130,170,.07);
+}
+.cl-pose-row span{
+ font-size:11px;
+ font-weight:600;
+ line-height:1.4;
+ overflow-wrap:anywhere;
+}
+.cl-pose-row button{
+ min-height:29px;
+ padding:5px 8px;
+ border-radius:7px;
+ white-space:nowrap;
+}
+.cl-pose-row button:nth-last-child(2){
+ grid-column:auto;
+}
+.cl-pose-row button:last-child{
+ color:#ff8585;
+}
+.cl-pose-manage button,
+.cl-keyframe-editor button,
+.cl-pose-animation-controls button{
+ border-radius:8px;
+}
+.cl-keyframe-track{
+ scrollbar-width:thin;
+}
+.cl-keyframe-item{
+ flex:0 0 48px;
+}
+@media(max-width:420px){
+ .cl-pose-row{
+  grid-template-columns:minmax(0,1fr) auto auto;
+ }
+ .cl-pose-row button{
+  font-size:9px;
+  padding:4px 6px;
+ }
+ .cl-pose-heading{
+  flex-wrap:wrap;
+ }
+}
+
+/* PATCH 16 - POSE STATISTICS */
+.cl-pose-stats{
+ display:flex;
+ flex-wrap:wrap;
+ align-items:center;
+ gap:8px;
+ margin:7px 0;
+}
+.cl-pose-stats span{
+ display:inline-flex;
+ align-items:center;
+ gap:5px;
+ padding:6px 10px;
+ border-radius:8px;
+ background:rgba(100,130,190,.12);
+ border:1px solid rgba(130,155,210,.18);
+ color:inherit;
+ font-size:10px;
+}
+.cl-pose-stats strong{
+ font-size:13px;
+ font-weight:800;
+}
+
+
+/* PATCH 17 - EASY POSE LIBRARY UI */
+.cl-pose-library{
+ width:100%;
+ box-sizing:border-box;
+ min-width:0;
+}
+
+.cl-pose-heading{
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ flex-wrap:wrap;
+ gap:8px;
+}
+
+.cl-pose-stats{
+ display:flex;
+ flex-wrap:wrap;
+ gap:7px;
+}
+
+.cl-pose-list{
+ display:flex;
+ flex-direction:column;
+ gap:8px;
+ max-height:360px;
+ overflow-y:auto;
+}
+
+.cl-pose-row{
+ display:flex;
+ flex-wrap:wrap;
+ align-items:center;
+ gap:7px;
+ width:100%;
+ box-sizing:border-box;
+ padding:9px;
+ border-radius:10px;
+}
+
+.cl-pose-row span{
+ flex:1 1 100%;
+ min-width:0;
+ font-size:12px;
+ font-weight:700;
+ overflow-wrap:anywhere;
+}
+
+.cl-pose-row button{
+ flex:1 1 auto;
+ min-width:55px;
+ min-height:34px;
+ padding:7px 9px;
+ border-radius:8px;
+ font-size:11px;
+ cursor:pointer;
+}
+
+.cl-pose-library input,
+.cl-pose-library select{
+ width:100%;
+ max-width:100%;
+ min-width:0;
+ box-sizing:border-box;
+ min-height:40px;
+ border-radius:9px;
+}
+
+.cl-pose-manage,
+.cl-pose-animation-controls,
+.cl-keyframe-editor{
+ display:flex;
+ flex-wrap:wrap;
+ gap:7px;
+}
+
+.cl-pose-manage button,
+.cl-pose-animation-controls button,
+.cl-keyframe-editor button{
+ min-height:36px;
+ border-radius:8px;
+}
+
+@media(max-width:480px){
+ .cl-pose-library{padding:9px}
+ .cl-pose-heading{align-items:flex-start}
+ .cl-pose-row{padding:8px}
+ .cl-pose-row button{font-size:10px;min-height:36px}
+ .cl-pose-stats span{font-size:9px}
+}
+
+/* PATCH 18 - EASY CHARACTER STUDIO NAVIGATION */
+.cl-studio-navigation{
+ position:sticky;
+ top:0;
+ z-index:20;
+ display:flex;
+ align-items:center;
+ gap:7px;
+ width:100%;
+ box-sizing:border-box;
+ padding:8px 2px;
+ overflow-x:auto;
+ overscroll-behavior-x:contain;
+ background:rgba(20,24,36,.94);
+ border-radius:10px;
+ scrollbar-width:thin;
+}
+.cl-studio-navigation button{
+ flex:0 0 auto;
+ min-height:36px;
+ padding:7px 12px;
+ border:1px solid rgba(150,170,220,.22);
+ border-radius:9px;
+ background:rgba(110,130,180,.13);
+ color:inherit;
+ font-size:11px;
+ font-weight:650;
+ cursor:pointer;
+}
+.cl-studio-navigation button:active{
+ transform:scale(.97);
+}
+.cl-studio-navigation [data-cl-active="true"]{
+ background:rgba(90,135,230,.28);
+ border-color:rgba(120,160,255,.55);
+}
+@media(max-width:480px){
+ .cl-studio-navigation{gap:5px;padding:6px 2px}
+ .cl-studio-navigation button{min-height:38px;padding:7px 10px}
+}
+
+/* PATCH 19 - CHARACTER SEARCH AND FILTER */
+.cl-character-search-panel{
+ display:flex;
+ flex-wrap:wrap;
+ align-items:center;
+ gap:8px;
+ width:100%;
+ box-sizing:border-box;
+ margin:8px 0;
+}
+.cl-character-search-panel input,
+.cl-character-search-panel select{
+ flex:1 1 130px;
+ min-width:0;
+ min-height:39px;
+ box-sizing:border-box;
+ padding:8px 10px;
+ border:1px solid rgba(140,160,210,.25);
+ border-radius:9px;
+ background:rgba(100,115,160,.1);
+ color:inherit;
+}
+.cl-character-search-panel span{
+ font-size:10px;
+ opacity:.75;
+}
+@media(max-width:420px){
+ .cl-character-search-panel input,
+ .cl-character-search-panel select{flex-basis:100%}
+}
+
+/* PATCH 20 - EASY STUDIO DASHBOARD */
+.cl-studio-dashboard{
+ width:100%;
+ box-sizing:border-box;
+ margin:8px 0 12px;
+ padding:12px;
+ border:1px solid rgba(140,160,210,.2);
+ border-radius:12px;
+ background:rgba(100,120,170,.08);
+}
+.cl-dashboard-heading{
+ display:flex;
+ justify-content:space-between;
+ align-items:center;
+ gap:8px;
+ margin-bottom:10px;
+ font-size:11px;
+ letter-spacing:.7px;
+}
+.cl-dashboard-heading span{
+ font-size:10px;
+ opacity:.7;
+ letter-spacing:0;
+}
+.cl-dashboard-grid{
+ display:grid;
+ grid-template-columns:repeat(3,minmax(0,1fr));
+ gap:8px;
+}
+.cl-dashboard-card{
+ min-width:0;
+ padding:10px 8px;
+ border:1px solid rgba(140,160,210,.15);
+ border-radius:9px;
+ background:rgba(100,120,170,.09);
+}
+.cl-dashboard-card small{
+ display:block;
+ font-size:9px;
+ opacity:.7;
+ margin-bottom:5px;
+}
+.cl-dashboard-card strong{
+ display:block;
+ font-size:17px;
+ overflow-wrap:anywhere;
+}
+@media(max-width:380px){
+ .cl-dashboard-grid{grid-template-columns:1fr}
+ .cl-dashboard-card{padding:8px}
+}
+
+/* PATCH 21 - EASY CHARACTER CONTROLS */
+.cl-easy-controls{
+ width:100%;
+ box-sizing:border-box;
+ margin:9px 0;
+ padding:11px;
+ border:1px solid rgba(140,160,210,.2);
+ border-radius:12px;
+ background:rgba(100,120,170,.07);
+}
+.cl-easy-controls-heading{
+ display:flex;
+ justify-content:space-between;
+ align-items:center;
+ gap:8px;
+ margin-bottom:9px;
+ font-size:11px;
+}
+.cl-easy-controls-heading span{
+ font-size:9px;
+ opacity:.65;
+}
+.cl-easy-controls-grid{
+ display:grid;
+ grid-template-columns:repeat(3,minmax(0,1fr));
+ gap:7px;
+}
+.cl-easy-controls-grid button{
+ min-width:0;
+ min-height:39px;
+ padding:7px;
+ border:1px solid rgba(140,160,210,.23);
+ border-radius:9px;
+ background:rgba(100,125,180,.14);
+ color:inherit;
+ font-size:10px;
+ font-weight:650;
+ cursor:pointer;
+}
+#clEasyControlStatus{
+ margin:8px 0 0;
+ font-size:10px;
+ opacity:.7;
+}
+@media(max-width:390px){
+ .cl-easy-controls-grid{grid-template-columns:1fr}
+ .cl-easy-controls-grid button{text-align:left;padding:9px 11px}
+}

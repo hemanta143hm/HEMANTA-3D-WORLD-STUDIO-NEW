@@ -164,6 +164,12 @@ function showCharacter(character){
  if(!character || !character.enabled) return;
  if(selected) selected.root.visible=false;
  selected=character;
+ clRenderPoseLibrary();
+ clPoseHistory=[];
+ clPoseHistoryIndex=-1;
+ clPoseHistoryCharacter=selected.name;
+ clRecordPoseHistory();
+ clRestoreAppearance(selected);
  selected.root.visible=true;
  selectedObject=selected.root;
  if(transform) transform.attach(selectedObject);
@@ -264,6 +270,892 @@ function getPart(item,part){
  return value?.isObject3D ? value : null;
 }
 
+
+function syncCharacterInspector(){
+ const o=selectedObject;
+ if(!o) return;
+
+ const values={
+  clInspectorPositionX:o.position.x,
+  clInspectorPositionY:o.position.y,
+  clInspectorPositionZ:o.position.z,
+  clInspectorRotationX:THREE.MathUtils.radToDeg(o.rotation.x),
+  clInspectorRotationY:THREE.MathUtils.radToDeg(o.rotation.y),
+  clInspectorRotationZ:THREE.MathUtils.radToDeg(o.rotation.z),
+  clInspectorScaleX:o.scale.x,
+  clInspectorScaleY:o.scale.y,
+  clInspectorScaleZ:o.scale.z
+ };
+
+ Object.entries(values).forEach(([id,value])=>{
+  const input=$(id);
+  if(input) input.value=Number(value.toFixed(3));
+ });
+
+ let color=null;
+ o.traverse?.(child=>{
+  if(color || !child.isMesh) return;
+  const material=Array.isArray(child.material)?child.material[0]:child.material;
+  if(material?.color) color='#'+material.color.getHexString();
+ });
+ if(color && $('clInspectorColor')) $('clInspectorColor').value=color;
+}
+
+function applyInspectorTransform(){
+ const o=selectedObject;
+ if(!o) return;
+
+ const read=id=>Number($(id)?.value);
+ const ids=[
+  'clInspectorPositionX','clInspectorPositionY','clInspectorPositionZ',
+  'clInspectorRotationX','clInspectorRotationY','clInspectorRotationZ',
+  'clInspectorScaleX','clInspectorScaleY','clInspectorScaleZ'
+ ];
+ if(ids.some(id=>!Number.isFinite(read(id)))) return;
+
+ o.position.set(
+  read(ids[0]),read(ids[1]),read(ids[2])
+ );
+ o.rotation.set(
+  THREE.MathUtils.degToRad(read(ids[3])),
+  THREE.MathUtils.degToRad(read(ids[4])),
+  THREE.MathUtils.degToRad(read(ids[5]))
+ );
+ o.scale.set(
+  Math.max(.01,read(ids[6])),
+  Math.max(.01,read(ids[7])),
+  Math.max(.01,read(ids[8]))
+ );
+ o.updateMatrixWorld(true);
+}
+
+function applyInspectorColor(){
+ const o=selectedObject;
+ const color=$('clInspectorColor')?.value;
+ if(!o || !color) return;
+
+ o.traverse?.(child=>{
+  if(!child.isMesh) return;
+  const materials=Array.isArray(child.material)?child.material:[child.material];
+  materials.forEach(material=>{
+   if(material?.color){
+    material.color.set(color);
+    material.needsUpdate=true;
+   }
+  });
+ });
+}
+
+
+
+let clTransformClipboard=null;
+
+
+const CL_POSE_STORAGE_KEY='hemanta-character-pose-library-v1';
+
+function clReadPoses(){
+ try{
+  const data=JSON.parse(localStorage.getItem(CL_POSE_STORAGE_KEY)||'[]');
+  return Array.isArray(data)?data:[];
+ }catch(e){return [];}
+}
+
+function clWritePoses(poses){
+ try{
+  localStorage.setItem(CL_POSE_STORAGE_KEY,JSON.stringify(poses));
+  return true;
+ }catch(e){
+  clAppearanceStatus('Pose save failed: storage unavailable.');
+  return false;
+ }
+}
+
+
+let clPoseHistory=[];
+let clPoseHistoryIndex=-1;
+let clPoseHistoryCharacter='';
+
+function clMakeHistorySnapshot(){
+ if(!selected || !selected.root) return null;
+ const parts=[];
+ selected.root.traverse(obj=>{
+  if(obj.isBone){
+   parts.push({
+    path:clObjectPath(obj,selected.root),
+    p:obj.position.toArray(),
+    q:obj.quaternion.toArray(),
+    s:obj.scale.toArray()
+   });
+  }
+ });
+ if(!parts.length){
+  selected.root.traverse(obj=>{
+   if(obj!==selected.root && obj.parent && !obj.isBone){
+    parts.push({
+     path:clObjectPath(obj,selected.root),
+     p:obj.position.toArray(),
+     q:obj.quaternion.toArray(),
+     s:obj.scale.toArray()
+    });
+   }
+  });
+ }
+ return {character:selected.name,parts};
+}
+
+function clRecordPoseHistory(){
+ const snapshot=clMakeHistorySnapshot();
+ if(!snapshot) return;
+ if(clPoseHistoryCharacter!==selected.name){
+  clPoseHistory=[];
+  clPoseHistoryIndex=-1;
+  clPoseHistoryCharacter=selected.name;
+ }
+ if(clPoseHistoryIndex<clPoseHistory.length-1){
+  clPoseHistory=clPoseHistory.slice(0,clPoseHistoryIndex+1);
+ }
+ clPoseHistory.push(snapshot);
+ if(clPoseHistory.length>30) clPoseHistory.shift();
+ clPoseHistoryIndex=clPoseHistory.length-1;
+}
+
+function clRestoreHistorySnapshot(snapshot){
+ if(!snapshot || !selected || snapshot.character!==selected.name) return;
+ snapshot.parts.forEach(item=>{
+  const obj=clFindPoseObject(selected.root,item.path);
+  if(!obj) return;
+  obj.position.fromArray(item.p);
+  obj.quaternion.fromArray(item.q);
+  obj.scale.fromArray(item.s);
+ });
+ selected.root.updateMatrixWorld(true);
+ if(typeof syncCharacterInspector==='function') syncCharacterInspector();
+}
+
+function clPoseUndo(){
+ if(clPoseHistoryIndex<=0){
+  clAppearanceStatus('Undo history nahi hai.');
+  return;
+ }
+ clPoseHistoryIndex--;
+ clRestoreHistorySnapshot(clPoseHistory[clPoseHistoryIndex]);
+ clAppearanceStatus('Pose undo successful.');
+}
+
+function clPoseRedo(){
+ if(clPoseHistoryIndex>=clPoseHistory.length-1){
+  clAppearanceStatus('Redo history nahi hai.');
+  return;
+ }
+ clPoseHistoryIndex++;
+ clRestoreHistorySnapshot(clPoseHistory[clPoseHistoryIndex]);
+ clAppearanceStatus('Pose redo successful.');
+}
+
+function clCapturePose(){
+ if(!selected || !selected.root) return null;
+ const parts=[];
+ const bones=[];
+ selected.root.traverse(obj=>{
+  if(obj.isBone){
+   bones.push(obj);
+  }
+ });
+ const targets=bones.length?bones:[];
+ if(targets.length){
+  targets.forEach(obj=>{
+   parts.push({
+    name:obj.name||'Bone',
+    path:clObjectPath(obj,selected.root),
+    p:obj.position.toArray(),
+    q:obj.quaternion.toArray(),
+    s:obj.scale.toArray(),
+    bone:true
+   });
+  });
+ }else{
+  selected.root.traverse(obj=>{
+   if(obj!==selected.root && obj.parent && !obj.isBone){
+    parts.push({
+     name:obj.name||'Part',
+     path:clObjectPath(obj,selected.root),
+     p:obj.position.toArray(),
+     q:obj.quaternion.toArray(),
+     s:obj.scale.toArray(),
+     bone:false
+    });
+   }
+  });
+ }
+ return {
+  character:selected.name,
+  rigged:targets.length>0,
+  parts,
+  createdAt:Date.now()
+ };
+}
+
+function clObjectPath(obj,root){
+ const path=[];
+ let current=obj;
+ while(current && current!==root){
+  const siblings=current.parent?.children||[];
+  path.unshift(siblings.indexOf(current));
+  current=current.parent;
+ }
+ return path;
+}
+
+function clFindPoseObject(root,path){
+ let current=root;
+ for(const index of path||[]){
+  if(!current || !current.children[index]) return null;
+  current=current.children[index];
+ }
+ return current;
+}
+
+function clSavePose(){
+ if(!selected){
+  clAppearanceStatus('Pehle character select karo.');
+  return;
+ }
+ const pose=clCapturePose();
+ if(!pose) return;
+ const name=$('clPoseName')?.value.trim()||('Pose '+(clReadPoses().length+1));
+ pose.name=name;
+ pose.category=$('clNewPoseCategory')?.value||'Custom';
+ const poses=clReadPoses();
+ poses.push(pose);
+ if(!clWritePoses(poses)) return;
+ if($('clPoseName')) $('clPoseName').value='';
+ clRenderPoseLibrary();
+ clAppearanceStatus('Pose saved: '+name);
+}
+
+function clApplyPose(index){
+ clRecordPoseHistory();
+ const poses=clReadPoses();
+ const pose=poses[index];
+ if(!pose || !selected) return;
+ if(pose.character!==selected.name){
+  clAppearanceStatus('Ye pose '+pose.character+' ke liye saved hai.');
+  return;
+ }
+ let applied=0;
+ (pose.parts||[]).forEach(item=>{
+  const obj=clFindPoseObject(selected.root,item.path);
+  if(!obj) return;
+  obj.position.fromArray(item.p);
+  obj.quaternion.fromArray(item.q);
+  obj.scale.fromArray(item.s);
+  applied++;
+ });
+ selected.root.updateMatrixWorld(true);
+ if(transform && typeof transform.update==='function') transform.update();
+ if(typeof syncCharacterInspector==='function') syncCharacterInspector();
+ clAppearanceStatus('Pose applied: '+pose.name+' ('+applied+' parts)');
+}
+
+
+function clRenamePose(index){
+ const poses=clReadPoses();
+ const pose=poses[index];
+ if(!pose) return;
+ const name=prompt('New pose name:',pose.name||'Saved Pose');
+ if(name===null) return;
+ const clean=name.trim().slice(0,40);
+ if(!clean){
+  clAppearanceStatus('Pose name empty nahi ho sakta.');
+  return;
+ }
+ pose.name=clean;
+ if(clWritePoses(poses)){
+  clRenderPoseLibrary();
+  clAppearanceStatus('Pose renamed: '+clean);
+ }
+}
+
+function clDuplicatePose(index){
+ const poses=clReadPoses();
+ const pose=poses[index];
+ if(!pose) return;
+ const copy=JSON.parse(JSON.stringify(pose));
+ copy.name=(pose.name||'Pose')+' Copy';
+ copy.createdAt=Date.now();
+ poses.push(copy);
+ if(clWritePoses(poses)){
+  clRenderPoseLibrary();
+  clAppearanceStatus('Pose duplicated.');
+ }
+}
+
+function clExportPoses(){
+ const poses=clReadPoses();
+ const blob=new Blob([JSON.stringify({
+  format:'hemanta-pose-library',
+  version:1,
+  poses
+ },null,2)],{type:'application/json'});
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement('a');
+ a.href=url;
+ a.download='hemanta-poses-'+Date.now()+'.json';
+ document.body.appendChild(a);
+ a.click();
+ a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+ clAppearanceStatus('Pose JSON exported.');
+}
+
+function clImportPosesFile(file){
+ if(!file) return;
+ const reader=new FileReader();
+ reader.onload=()=>{
+  try{
+   const data=JSON.parse(String(reader.result||''));
+   const incoming=Array.isArray(data)?data:data.poses;
+   if(!Array.isArray(incoming)) throw new Error('Invalid pose file');
+   const valid=incoming.filter(p=>
+    p && typeof p==='object' &&
+    typeof p.character==='string' &&
+    Array.isArray(p.parts)
+   );
+   if(!valid.length) throw new Error('No valid poses');
+   const existing=clReadPoses();
+   const safe=valid.filter(p=>p.parts.every(x=>
+    x && Array.isArray(x.path) &&
+    Array.isArray(x.p) && x.p.length===3 &&
+    Array.isArray(x.q) && x.q.length===4 &&
+    Array.isArray(x.s) && x.s.length===3 &&
+    [...x.p,...x.q,...x.s].every(Number.isFinite) &&
+    x.path.every(Number.isInteger)
+   ));
+   if(!safe.length) throw new Error('Pose data invalid');
+   const merged=existing.concat(safe);
+   if(clWritePoses(merged)){
+    clRenderPoseLibrary();
+    clAppearanceStatus(safe.length+' poses imported.');
+   }
+  }catch(e){
+   clAppearanceStatus('Import failed: invalid pose JSON.');
+  }
+ };
+ reader.onerror=()=>clAppearanceStatus('File read failed.');
+ reader.readAsText(file);
+}
+
+function clDeletePose(index){
+ const poses=clReadPoses();
+ if(index<0 || index>=poses.length) return;
+ const removed=poses.splice(index,1)[0];
+ if(clWritePoses(poses)){
+  clRenderPoseLibrary();
+  clAppearanceStatus('Pose deleted: '+removed.name);
+ }
+}
+
+
+let clPoseAnimationFrame=0;
+
+
+const CL_KEYFRAME_STORAGE='hemanta-character-keyframes-v1';
+let clKeyframes=[];
+let clKeyframeFrame=0;
+
+function clSaveKeyframes(){
+ try{
+  localStorage.setItem(CL_KEYFRAME_STORAGE,JSON.stringify(clKeyframes));
+ }catch(e){
+  clAppearanceStatus('Timeline storage unavailable.');
+ }
+}
+
+function clLoadKeyframes(){
+ try{
+  const data=JSON.parse(localStorage.getItem(CL_KEYFRAME_STORAGE)||'[]');
+  clKeyframes=Array.isArray(data)?data:[];
+ }catch(e){clKeyframes=[];}
+ clRenderKeyframes();
+}
+
+function clAddPoseKeyframe(){
+ const pose=clCapturePose();
+ if(!pose){
+  clAppearanceStatus('Pehle character select karo.');
+  return;
+ }
+ clKeyframes.push({
+  name:'Frame '+(clKeyframes.length+1),
+  pose
+ });
+ clSaveKeyframes();
+ clRenderKeyframes();
+ clAppearanceStatus('Keyframe added.');
+}
+
+let clSelectedKeyframe=-1;
+
+function clDeleteSelectedKeyframe(){
+ if(clSelectedKeyframe<0 || clSelectedKeyframe>=clKeyframes.length){
+  clAppearanceStatus('Pehle timeline frame select karo.');
+  return;
+ }
+ clStopKeyframes();
+ const removed=clKeyframes.splice(clSelectedKeyframe,1)[0];
+ clSelectedKeyframe=-1;
+ clSaveKeyframes();
+ clRenderKeyframes();
+ clAppearanceStatus('Deleted: '+(removed.name||'Keyframe'));
+}
+
+function clRenderKeyframes(){
+ const track=$('clKeyframeTrack');
+ if(!track) return;
+ track.replaceChildren();
+
+ if(!clKeyframes.length){
+  const empty=document.createElement('small');
+  empty.textContent='No keyframes added.';
+  track.appendChild(empty);
+  return;
+ }
+
+ clKeyframes.forEach((frame,index)=>{
+  const button=document.createElement('button');
+  button.type='button';
+  button.className='cl-keyframe-item';
+  button.textContent=String(index+1);
+  button.title=frame.name||('Frame '+(index+1));
+  if(index===clSelectedKeyframe) button.classList.add('selected');
+  button.addEventListener('click',()=>{
+   clSelectedKeyframe=index;
+   clRenderKeyframes();
+   clApplyKeyframe(index);
+  });
+  track.appendChild(button);
+ });
+}
+
+function clApplyKeyframe(index){
+ clRecordPoseHistory();
+ const frame=clKeyframes[index];
+ if(!frame || !selected) return;
+ const pose=frame.pose;
+ if(pose.character!==selected.name){
+  clAppearanceStatus('Keyframe doosre character ka hai.');
+  return;
+ }
+
+ const previous=clReadPoses();
+ const temp=previous.slice();
+ temp.push(pose);
+ try{
+  clApplyDirectPose(pose);
+ }catch(e){
+  clAppearanceStatus('Keyframe apply nahi hua.');
+ }
+}
+
+function clApplyDirectPose(pose){
+ clRecordPoseHistory();
+ (pose.parts||[]).forEach(item=>{
+  const obj=clFindPoseObject(selected.root,item.path);
+  if(!obj) return;
+  obj.position.fromArray(item.p);
+  obj.quaternion.fromArray(item.q);
+  obj.scale.fromArray(item.s);
+ });
+ selected.root.updateMatrixWorld(true);
+ if(typeof syncCharacterInspector==='function') syncCharacterInspector();
+}
+
+function clStopKeyframes(){
+ if(clKeyframeFrame){
+  cancelAnimationFrame(clKeyframeFrame);
+  clKeyframeFrame=0;
+ }
+ clAppearanceStatus('Timeline stopped.');
+}
+
+function clPlayKeyframes(){
+ if(!selected || clKeyframes.length<2){
+  clAppearanceStatus('Playback ke liye kam se kam 2 keyframes chahiye.');
+  return;
+ }
+
+ clStopKeyframes();
+
+ const frames=clKeyframes.filter(x=>x.pose.character===selected.name);
+ if(frames.length<2){
+  clAppearanceStatus('Selected character ke 2 keyframes chahiye.');
+  return;
+ }
+
+ const duration=Math.max(200,Math.min(10000,
+  Number($('clPoseDuration')?.value||1.5)*1000
+ ));
+ const tracks=new Map();
+
+ frames.forEach((frame,fi)=>{
+  (frame.pose.parts||[]).forEach(item=>{
+   const key=(item.path||[]).join('/');
+   if(!tracks.has(key)){
+    const obj=clFindPoseObject(selected.root,item.path);
+    if(obj) tracks.set(key,{obj,items:[]});
+   }
+   tracks.get(key)?.items.push({
+    position:new THREE.Vector3().fromArray(item.p),
+    quaternion:new THREE.Quaternion().fromArray(item.q),
+    scale:new THREE.Vector3().fromArray(item.s)
+   });
+  });
+ });
+
+ const usable=[...tracks.values()].filter(t=>t.items.length===frames.length);
+ if(!usable.length){
+  clAppearanceStatus('Matching keyframe parts nahi mile.');
+  return;
+ }
+
+ const start=performance.now();
+ const total=duration*(frames.length-1);
+
+ function tick(now){
+  const progress=Math.min(1,(now-start)/total);
+  const segment=Math.min(frames.length-2,Math.floor(progress*(frames.length-1)));
+  const local=Math.min(1,progress*(frames.length-1)-segment);
+  const t=local*local*(3-2*local);
+
+  usable.forEach(track=>{
+   const a=track.items[segment];
+   const b=track.items[segment+1];
+   track.obj.position.lerpVectors(a.position,b.position,t);
+   track.obj.quaternion.slerpQuaternions(a.quaternion,b.quaternion,t);
+   track.obj.scale.lerpVectors(a.scale,b.scale,t);
+  });
+
+  selected.root.updateMatrixWorld(true);
+
+  if(progress<1){
+   clKeyframeFrame=requestAnimationFrame(tick);
+  }else{
+   clKeyframeFrame=0;
+   if(typeof syncCharacterInspector==='function') syncCharacterInspector();
+   clAppearanceStatus('Timeline playback complete.');
+  }
+ }
+
+ clAppearanceStatus('Playing keyframe timeline.');
+ clKeyframeFrame=requestAnimationFrame(tick);
+}
+
+function clClearKeyframes(){
+ clStopKeyframes();
+ clKeyframes=[];
+ clSaveKeyframes();
+ clRenderKeyframes();
+ clAppearanceStatus('Timeline cleared.');
+}
+
+function clStopPoseAnimation(){
+ if(clPoseAnimationFrame){
+  cancelAnimationFrame(clPoseAnimationFrame);
+  clPoseAnimationFrame=0;
+ }
+ clAppearanceStatus('Pose animation stopped.');
+}
+
+function clPlayPose(index){
+ const poses=clReadPoses();
+ const pose=poses[index];
+
+ if(!pose || !selected){
+  clAppearanceStatus('Character ya saved pose available nahi hai.');
+  return;
+ }
+
+ if(pose.character!==selected.name){
+  clAppearanceStatus('Ye pose '+pose.character+' ke liye saved hai.');
+  return;
+ }
+
+ clStopPoseAnimation();
+
+ const tracks=[];
+ (pose.parts||[]).forEach(item=>{
+  const obj=clFindPoseObject(selected.root,item.path);
+  if(!obj) return;
+
+  tracks.push({
+   obj,
+   startPosition:obj.position.clone(),
+   startQuaternion:obj.quaternion.clone(),
+   startScale:obj.scale.clone(),
+   targetPosition:new THREE.Vector3().fromArray(item.p),
+   targetQuaternion:new THREE.Quaternion().fromArray(item.q),
+   targetScale:new THREE.Vector3().fromArray(item.s)
+  });
+ });
+
+ if(!tracks.length){
+  clAppearanceStatus('Is pose ke matching parts nahi mile.');
+  return;
+ }
+
+ const input=$('clPoseDuration');
+ let duration=Number(input?.value||1.5);
+ if(!Number.isFinite(duration)) duration=1.5;
+ duration=Math.max(0.2,Math.min(10,duration))*1000;
+
+ const startTime=performance.now();
+
+ function frame(now){
+  const raw=Math.min(1,(now-startTime)/duration);
+  const t=raw*raw*(3-2*raw);
+
+  tracks.forEach(track=>{
+   track.obj.position.lerpVectors(
+    track.startPosition,track.targetPosition,t
+   );
+   track.obj.quaternion.slerpQuaternions(
+    track.startQuaternion,track.targetQuaternion,t
+   );
+   track.obj.scale.lerpVectors(
+    track.startScale,track.targetScale,t
+   );
+  });
+
+  selected.root.updateMatrixWorld(true);
+
+  if(raw<1){
+   clPoseAnimationFrame=requestAnimationFrame(frame);
+  }else{
+   clPoseAnimationFrame=0;
+   if(typeof syncCharacterInspector==='function'){
+    syncCharacterInspector();
+   }
+   clAppearanceStatus('Pose animation complete: '+pose.name);
+  }
+ }
+
+ clAppearanceStatus('Playing pose: '+pose.name);
+ clPoseAnimationFrame=requestAnimationFrame(frame);
+}
+
+function clRenderPoseLibrary(){
+ const list=$('clPoseList');
+ if(!list) return;
+ const poses=clReadPoses();
+ list.replaceChildren();
+ const category=$('clPoseCategoryFilter')?.value||'All';
+ const search=($('clPoseSearch')?.value||'').trim().toLowerCase();
+ const matching=poses.map((pose,index)=>({pose,index}))
+  .filter(item=>!selected || item.pose.character===selected.name)
+  .filter(item=>category==='All' || (item.pose.category||'Custom')===category)
+  .filter(item=>(item.pose.name||'').toLowerCase().includes(search));
+ if(!matching.length){
+  const empty=document.createElement('small');
+  empty.textContent='No saved poses for this character.';
+  list.appendChild(empty);
+  return;
+ }
+ matching.forEach(({pose,index})=>{
+  const row=document.createElement('div');
+  row.className='cl-pose-row';
+  const name=document.createElement('span');
+  name.textContent=(pose.name||'Saved Pose')+' · '+(pose.category||'Custom');
+  const apply=document.createElement('button');
+  apply.type='button';
+  apply.className='secondary';
+  apply.textContent='Apply';
+  apply.addEventListener('click',()=>clApplyPose(index));
+  const play=document.createElement('button');
+  play.type='button';
+  play.className='primary';
+  play.textContent='Play';
+  play.addEventListener('click',()=>clPlayPose(index));
+  const rename=document.createElement('button');
+  rename.type='button';
+  rename.className='secondary';
+  rename.textContent='Rename';
+  rename.addEventListener('click',()=>clRenamePose(index));
+  const duplicate=document.createElement('button');
+  duplicate.type='button';
+  duplicate.className='secondary';
+  duplicate.textContent='Copy';
+  duplicate.addEventListener('click',()=>clDuplicatePose(index));
+  const del=document.createElement('button');
+  del.type='button';
+  del.className='secondary';
+  del.textContent='Delete';
+  del.addEventListener('click',()=>clDeletePose(index));
+  row.append(name,apply,play,rename,duplicate,del);
+  list.appendChild(row);
+ });
+}
+
+function clCopyTransform(){
+ if(!selectedObject){
+  clAppearanceStatus('Pehle body part select karo.');
+  return;
+ }
+ clTransformClipboard={
+  position:selectedObject.position.toArray(),
+  quaternion:selectedObject.quaternion.toArray(),
+  scale:selectedObject.scale.toArray()
+ };
+ clAppearanceStatus('Transform copied.');
+}
+
+function clPasteTransform(){
+ if(!selectedObject || !clTransformClipboard){
+  clAppearanceStatus('Pehle transform copy karo.');
+  return;
+ }
+ const t=clTransformClipboard;
+ selectedObject.position.fromArray(t.position);
+ selectedObject.quaternion.fromArray(t.quaternion);
+ selectedObject.scale.fromArray(t.scale);
+ selectedObject.updateMatrixWorld(true);
+ if(transform && typeof transform.update==='function') transform.update();
+ syncCharacterInspector();
+ clAppearanceStatus('Transform pasted.');
+}
+
+function clMirrorTransform(){
+ if(!selectedObject){
+  clAppearanceStatus('Pehle body part select karo.');
+  return;
+ }
+ selectedObject.position.x=-selectedObject.position.x;
+ selectedObject.rotation.y=-selectedObject.rotation.y;
+ selectedObject.rotation.z=-selectedObject.rotation.z;
+ selectedObject.updateMatrixWorld(true);
+ if(transform && typeof transform.update==='function') transform.update();
+ syncCharacterInspector();
+ clAppearanceStatus('Selected part mirrored on X axis.');
+}
+
+function clAppearanceStatus(message){
+ const el=$('clAppearanceStatus');
+ if(el) el.textContent=message;
+ setStatus(message);
+}
+
+function clMeshMaterials(root,callback){
+ let index=0;
+ root?.traverse?.(node=>{
+  if(!node.isMesh) return;
+  const materials=Array.isArray(node.material)?node.material:[node.material];
+  callback(node,materials,index++);
+ });
+}
+
+function clAppearanceKey(character){
+ return 'hemanta-character-appearance-v1:'+String(character?.name||'character');
+}
+
+function clReadAppearance(character){
+ try{return JSON.parse(localStorage.getItem(clAppearanceKey(character))||'null');}
+ catch(e){return null;}
+}
+
+function clRestoreAppearance(character){
+ const saved=clReadAppearance(character);
+ if(!saved || !Array.isArray(saved.meshes)) return;
+ clMeshMaterials(character.root,(mesh,materials,index)=>{
+  const record=saved.meshes[index];
+  if(!record || !Array.isArray(record.colors)) return;
+  materials.forEach((material,i)=>{
+   const color=record.colors[i];
+   if(color && material?.color){
+    material.color.set(color);
+    material.needsUpdate=true;
+   }
+  });
+ });
+}
+
+function clSaveAppearance(){
+ if(!selected){clAppearanceStatus('Pehle character select karo.');return;}
+ const meshes=[];
+ clMeshMaterials(selected.root,(mesh,materials,index)=>{
+  meshes[index]={
+   name:mesh.name||'',
+   colors:materials.map(m=>m?.color?'#'+m.color.getHexString():null)
+  };
+ });
+ try{
+  localStorage.setItem(clAppearanceKey(selected),
+   JSON.stringify({version:1,name:selected.name,meshes}));
+  clAppearanceStatus('Appearance saved: '+selected.name);
+ }catch(e){
+  clAppearanceStatus('Save failed: storage full ya unavailable.');
+ }
+}
+
+function applyClAppearancePreset(kind){
+ if(!selected){clAppearanceStatus('Pehle character select karo.');return;}
+ const color=$(kind==='skin'?'clSkinColor':'clHairColor')?.value;
+ if(!color) return;
+
+ const matcher=kind==='skin'
+  ? /(skin|face|head|body|neck|arm|hand|leg|foot|ear)/i
+  : /(hair|brow|beard|mustache|moustache|fringe|bang)/i;
+
+ let changed=0;
+ clMeshMaterials(selected.root,(mesh,materials)=>{
+  const names=[];
+  let node=mesh;
+  while(node && node!==selected.root){
+   if(node.name) names.push(node.name);
+   node=node.parent;
+  }
+  if(!matcher.test(names.join(' '))) return;
+
+  materials.forEach(material=>{
+   if(material?.color){
+    material.color.set(color);
+    material.needsUpdate=true;
+    changed++;
+   }
+  });
+ });
+
+ clAppearanceStatus(changed
+  ? `${kind==='skin'?'Skin':'Hair'} color applied to ${changed} material(s).`
+  : `Matching ${kind} meshes nahi mile. Model mesh names check karo.`);
+}
+
+function clResetSelectedPart(){
+ if(!selectedObject){
+  clAppearanceStatus('Pehle character/body part select karo.');
+  return;
+ }
+ const base=selectedObject.userData?.clOriginalTransform;
+ if(!base){
+  clAppearanceStatus('Original state available nahi hai.');
+  return;
+ }
+ selectedObject.position.fromArray(base.position);
+ selectedObject.quaternion.fromArray(base.quaternion);
+ selectedObject.scale.fromArray(base.scale);
+ selectedObject.updateMatrixWorld(true);
+ if(transform && typeof transform.update==='function') transform.update();
+ syncCharacterInspector();
+ clAppearanceStatus('Selected part reset ho gaya.');
+}
+
+function clCapturePartBaseline(object){
+ if(!object || object.userData?.clOriginalTransform) return;
+ object.userData.clOriginalTransform={
+  position:object.position.toArray(),
+  quaternion:object.quaternion.toArray(),
+  scale:object.scale.toArray()
+ };
+}
+
 function selectPart(){
  if(!selected) return;
  const part=$('clBodyPart')?.value||'root';
@@ -271,10 +1163,12 @@ function selectPart(){
  let object=getPart(source,part);
  if(!object && part!=='root') object=getPart(selected,part);
  selectedObject=object||selected.root;
+ clCapturePartBaseline(selectedObject);
  if(transform){
   transform.attach(selectedObject);
   transform.setMode(transformMode);
  }
+ syncCharacterInspector();
 }
 
 function setTransformMode(mode){
@@ -468,23 +1362,46 @@ async function saveClip(){
  setStatus('Animation saved: '+name);
 }
 
+// HEMANTA_DIRECTOR_BRIDGE_PATCH_22
 function sendClipToDirector(){
  if(!selected || !currentClip?.keyframes?.length){
-  setStatus('Pehle animation ke keyframes banao.');
+  setStatus('Pehle character select karke animation keyframes banao.');
   return;
  }
  try{
-  const frame=window.parent.document.getElementById('originalManualStudioFrame');
+  const frame=document.getElementById('originalManualStudioFrame') ||
+   window.parent?.document?.getElementById('originalManualStudioFrame');
   const studio=frame?.contentWindow?.studio;
-  if(!studio?.playLibraryClip){
-   setStatus('Manual Director playback integration abhi ready nahi hai.');
+
+  if(!studio || typeof studio.playLibraryClip!=='function'){
+   setStatus('Manual Director ready nahi hai. Pehle Manual Director open karo.');
    return;
   }
-  const ok=studio.playLibraryClip(selected.name,JSON.parse(JSON.stringify(currentClip)));
-  setStatus(ok ? 'Animation Manual Director ko bhej diya.' : 'Matching character nahi mila.');
+
+  const clip=JSON.parse(JSON.stringify(currentClip));
+  const name=String(selected.name || selected.root?.name || '').trim();
+
+  if(!name){
+   setStatus('Selected character ka naam nahi mila.');
+   return;
+  }
+
+  if(studio.playLibraryClip(name,clip,{loop:true})){
+   setStatus('Success: '+name+' ka animation Manual Director mein play ho raha hai.');
+   return;
+  }
+
+  const available=Array.isArray(studio.heroes)
+   ? studio.heroes.filter(h=>h?.enabled!==false).map(h=>h?.name).filter(Boolean)
+   : [];
+
+  setStatus(available.length
+   ? 'Matching character nahi mila. Available: '+available.slice(0,5).join(', ')
+   : 'Director mein character load karo, phir dobara bhejo.');
+
  }catch(error){
-  console.error(error);
-  setStatus('Director connection error: '+error.message);
+  console.error('Director bridge failed:',error);
+  setStatus('Director bridge error: '+(error?.message||'Unknown error'));
  }
 }
 
@@ -499,7 +1416,97 @@ function chooseClip(){
  if($('clClipName')) $('clClipName').value=currentClip.name;
 }
 
-function importFile(file){
+
+  // HEMANTA_CHARACTER_IMPORT_DIRECTOR_PATCH_23
+  function forwardCharacterStudioImportToDirector(file, characterName) {
+    if (!file) return false;
+
+    const frame = document.getElementById('originalManualStudioFrame');
+    console.info('[HM Director Bridge] Import requested:', {
+      file: file.name,
+      character: characterName,
+      frameFound: !!frame
+    });
+    if (!frame) return false;
+
+    const wanted = String(characterName || '').trim().toLowerCase();
+    if (!wanted) return false;
+
+    const key = '__hemantaDirector_' + wanted;
+    if (window[key] === 'pending' || window[key] === 'done') return true;
+
+    window[key] = 'pending';
+
+    let attempts = 0;
+    let importStarted = false;
+
+    function locateHero(studio) {
+      const heroes = Array.isArray(studio.heroes) ? studio.heroes : [];
+      const index = heroes.findIndex(h =>
+        String(h?.name || '').trim().toLowerCase() === wanted
+      );
+
+      if (index < 0) return false;
+
+      const hero = heroes[index];
+
+      if (!hero.onMap && typeof studio.addHeroToMap === 'function') {
+        studio.addHeroToMap(index);
+      }
+
+      window[key] = 'done';
+      console.info('[HM Director Bridge] Character ready on Director map:', characterName);
+      return true;
+    }
+
+    function retry() {
+      const studio = frame.contentWindow?.studio;
+
+      if (!studio || typeof studio.importCharacter !== 'function') {
+        attempts++;
+        if (attempts < 100) setTimeout(retry, 250);
+        else {
+          window[key] = 'failed';
+          console.warn('[Director] Import API unavailable.');
+        }
+        return;
+      }
+
+      if (locateHero(studio)) return;
+
+      if (!importStarted) {
+        importStarted = true;
+        try {
+          const result = studio.importCharacter(file);
+          if (result === false) {
+            window[key] = 'failed';
+            console.warn('[Director] Import rejected.');
+            return;
+          }
+        } catch (error) {
+          window[key] = 'failed';
+          console.error('[Director] Import failed:', error);
+          return;
+        }
+      }
+
+      attempts++;
+      if (attempts < 100) {
+        setTimeout(retry, 250);
+      } else {
+        window[key] = 'failed';
+        console.error('[HM Director Bridge] Character not found:', characterName,
+          'Check Director importCharacter() result and hero naming.');
+      }
+    }
+
+    retry();
+    return true;
+  }
+
+  // HEMANTA_DIRECTOR_IMPORT_PENDING_PATCH_29
+
+  function importFile(file){
  if(!file || !window.THREE?.GLTFLoader) return;
  const loader=new THREE.GLTFLoader();
  const url=URL.createObjectURL(file);
@@ -523,6 +1530,7 @@ function importFile(file){
   showCharacter(character);
   renderManager();
   setStatus('Imported: '+character.name);
+    forwardCharacterStudioImportToDirector(file, character.name);
   URL.revokeObjectURL(url);
   try{
    window.HemantaStorage?.put('assets',{
@@ -789,7 +1797,80 @@ window.onGemini=function(id,ok,response){
     clPreviousGeminiHandler.apply(this,arguments);
 };
 
+
+function bindQuickActions(){
+ document.querySelectorAll('[data-cl-action]').forEach(button=>{
+  if(button.dataset.clBound==='1') return;
+  button.dataset.clBound='1';
+
+  button.addEventListener('click',()=>{
+   const action=button.dataset.clAction;
+
+   const targets={
+    manager:'clManagerToggle',
+    import:'clImportButton',
+    timeline:'clAddKey',
+    ai:'clAiGenerate',
+    director:'clSendToDirector'
+   };
+
+   if(action==='properties'){
+    document.querySelector('.cl-properties')?.scrollIntoView({
+     behavior:'smooth',block:'center'
+    });
+    $('clBodyPart')?.focus();
+    return;
+   }
+
+   if(action==='timeline'){
+    document.querySelector('.cl-timeline')?.scrollIntoView({
+     behavior:'smooth',block:'center'
+    });
+    return;
+   }
+
+   if(action==='ai'){
+    document.querySelector('.cl-ai-panel')?.scrollIntoView({
+     behavior:'smooth',block:'center'
+    });
+    $('clAiPrompt')?.focus();
+    return;
+   }
+
+   const target=targets[action];
+   if(target) $(target)?.click();
+  });
+ });
+}
+
+
+// PATCH 16 - POSE STATISTICS
+function clUpdatePoseLibraryStats(){
+ const poses=clReadPoses();
+ const total=document.getElementById('clPoseTotal');
+ const categories=document.getElementById('clPoseCategories');
+ if(total) total.textContent=String(poses.length);
+ if(categories){
+  const names=new Set(poses.map(p=>String(p.category||'Custom')));
+  categories.textContent=String(names.size);
+ }
+}
+const clRenderPoseLibraryOriginal=clRenderPoseLibrary;
+clRenderPoseLibrary=function(){
+ clRenderPoseLibraryOriginal();
+ clUpdatePoseLibraryStats();
+};
+
 function bindUI(){
+ clBindEasyCharacterControls();
+
+ clUpdateStudioDashboard();
+
+ clBindCharacterSearch();
+
+ clBindStudioNavigation();
+
+ bindQuickActions();
  $('clManagerToggle')?.addEventListener('click',()=>$('clManager')?.classList.toggle('open'));
  $('clManagerClose')?.addEventListener('click',()=>$('clManager')?.classList.remove('open'));
  $('clSearch')?.addEventListener('input',renderManager);
@@ -799,6 +1880,15 @@ function bindUI(){
   const modes=['translate','rotate','scale'];
   setTransformMode(modes[(modes.indexOf(transformMode)+1)%modes.length]);
  });
+
+ ['clInspectorPositionX','clInspectorPositionY','clInspectorPositionZ',
+  'clInspectorRotationX','clInspectorRotationY','clInspectorRotationZ',
+  'clInspectorScaleX','clInspectorScaleY','clInspectorScaleZ'
+ ].forEach(id=>{
+  $(id)?.addEventListener('change',applyInspectorTransform);
+ });
+ $('clInspectorColor')?.addEventListener('input',applyInspectorColor);
+
  $('clAddKey')?.addEventListener('click',addKeyframe);
  $('clPlay')?.addEventListener('click',play);
  $('clStop')?.addEventListener('click',stop);
@@ -823,6 +1913,35 @@ function bindUI(){
   updateTimeUI();
   setStatus('Timeline cleared');
  });
+ $('clApplySkin')?.addEventListener('click',()=>applyClAppearancePreset('skin'));
+ $('clApplyHair')?.addEventListener('click',()=>applyClAppearancePreset('hair'));
+ $('clResetPart')?.addEventListener('click',clResetSelectedPart);
+ $('clSaveAppearance')?.addEventListener('click',clSaveAppearance);
+ $('clCopyTransform')?.addEventListener('click',clCopyTransform);
+ $('clPasteTransform')?.addEventListener('click',clPasteTransform);
+ $('clMirrorTransform')?.addEventListener('click',clMirrorTransform);
+ $('clSavePose')?.addEventListener('click',clSavePose);
+ $('clStopPoseAnimation')?.addEventListener('click',clStopPoseAnimation);
+ $('clAddPoseKeyframe')?.addEventListener('click',clAddPoseKeyframe);
+ $('clPlayKeyframes')?.addEventListener('click',clPlayKeyframes);
+ $('clStopKeyframes')?.addEventListener('click',clStopKeyframes);
+ $('clClearKeyframes')?.addEventListener('click',clClearKeyframes);
+ $('clDeleteSelectedKeyframe')?.addEventListener('click',clDeleteSelectedKeyframe);
+ $('clPoseUndo')?.addEventListener('click',clPoseUndo);
+ $('clPoseRedo')?.addEventListener('click',clPoseRedo);
+ $('clPoseCategoryFilter')?.addEventListener('change',clRenderPoseLibrary);
+ $('clExportPoses')?.addEventListener('click',clExportPoses);
+ $('clImportPoses')?.addEventListener('click',()=>$('clImportPoseFile')?.click());
+ $('clImportPoseFile')?.addEventListener('change',e=>{
+  clImportPosesFile(e.target.files?.[0]);
+  e.target.value='';
+ });
+ $('clPoseSearch')?.addEventListener('input',clRenderPoseLibrary);
+ $('clNewPoseCategory')?.addEventListener('change',()=>{});
+
+
+ clLoadKeyframes();
+ clRenderPoseLibrary();
 }
 
 
@@ -890,3 +2009,162 @@ window.HemantaCharacterLibrary={
 };
 
 })();
+
+// PATCH 18 - EASY CHARACTER STUDIO NAVIGATION
+function clBindStudioNavigation(){
+ const nav=document.getElementById('clStudioNavigation');
+ if(!nav || nav.dataset.bound==='true') return;
+ nav.dataset.bound='true';
+
+ nav.addEventListener('click',event=>{
+  const button=event.target.closest('[data-cl-target]');
+  if(!button) return;
+
+  const target=document.getElementById(button.dataset.clTarget);
+  if(!target) return;
+
+  target.scrollIntoView({behavior:'smooth',block:'start'});
+
+  nav.querySelectorAll('[data-cl-active]').forEach(item=>{
+   item.removeAttribute('data-cl-active');
+  });
+  button.dataset.clActive='true';
+ });
+}
+
+
+// PATCH 19 - CHARACTER SEARCH AND FILTER
+function clFilterCharacterCards(){
+ const search=document.getElementById('clCharacterSearch');
+ const filter=document.getElementById('clCharacterFilter');
+ const count=document.getElementById('clCharacterSearchCount');
+ if(!search || !filter) return;
+
+ const query=search.value.trim().toLowerCase();
+ const mode=filter.value;
+ let visible=0;
+ const cards=document.querySelectorAll(
+  '#clCharacterList > *,#clCharacterGrid > *,#clCharacters > *'
+ );
+
+ cards.forEach(card=>{
+  const name=(card.textContent||'').toLowerCase();
+  const imported=card.dataset.imported==='true' ||
+   card.classList.contains('imported');
+  const matchesName=!query || name.includes(query);
+  const matchesType=mode==='all' ||
+   (mode==='imported' && imported) ||
+   (mode==='builtin' && !imported);
+  const show=matchesName && matchesType;
+  card.hidden=!show;
+  if(show) visible++;
+ });
+
+ if(count) count.textContent=visible+' shown';
+}
+
+function clBindCharacterSearch(){
+ const search=document.getElementById('clCharacterSearch');
+ const filter=document.getElementById('clCharacterFilter');
+ if(!search || !filter || search.dataset.bound==='true') return;
+ search.dataset.bound='true';
+ search.addEventListener('input',clFilterCharacterCards);
+ filter.addEventListener('change',clFilterCharacterCards);
+}
+
+
+// PATCH 20 - EASY STUDIO DASHBOARD
+function clUpdateStudioDashboard(){
+ const total=document.getElementById('clDashboardTotal');
+ const imported=document.getElementById('clDashboardImported');
+ const selectedName=document.getElementById('clDashboardSelected');
+ const status=document.getElementById('clDashboardStatus');
+
+ if(total) total.textContent=String(characters.length);
+ if(imported) imported.textContent=String(
+  characters.filter(item=>item.imported).length
+ );
+ if(selectedName) selectedName.textContent=selected ? selected.name : 'None';
+ if(status) status.textContent=selected ? 'Character Ready' : 'Select Character';
+}
+
+const clOriginalShowCharacter=showCharacter;
+showCharacter=function(character){
+ const result=clOriginalShowCharacter.apply(this,arguments);
+ clUpdateStudioDashboard();
+ return result;
+};
+
+const clOriginalRenderPoseStats=clUpdatePoseLibraryStats;
+clUpdatePoseLibraryStats=function(){
+ clOriginalRenderPoseStats.apply(this,arguments);
+ clUpdateStudioDashboard();
+};
+
+// PATCH 21 - EASY CHARACTER CONTROLS
+function clEasyControlMessage(message){
+ const el=document.getElementById('clEasyControlStatus');
+ if(el) el.textContent=message;
+}
+
+function clEasyResetTransform(){
+ if(!selectedObject){
+  clEasyControlMessage('Pehle character ka part select karo.');
+  return;
+ }
+ selectedObject.position.set(0,0,0);
+ selectedObject.rotation.set(0,0,0);
+ selectedObject.scale.set(1,1,1);
+ selectedObject.updateMatrix();
+ if(typeof selectedObject.updateMatrixWorld==='function'){
+  selectedObject.updateMatrixWorld(true);
+ }
+ if(typeof syncCharacterInspector==='function') syncCharacterInspector();
+ clEasyControlMessage('Selected part transform reset ho gaya.');
+}
+
+function clEasyCenterCharacter(){
+ if(!selected || !selected.root){
+  clEasyControlMessage('Pehle character select karo.');
+  return;
+ }
+ selected.root.position.set(0,0,0);
+ selected.root.updateMatrix();
+ selected.root.updateMatrixWorld(true);
+ clEasyControlMessage('Character world center par move kiya gaya.');
+}
+
+function clEasyFocusCharacter(){
+ if(!selected || !selected.root){
+  clEasyControlMessage('Pehle character select karo.');
+  return;
+ }
+ if(typeof selected.root.updateMatrixWorld==='function'){
+  selected.root.updateMatrixWorld(true);
+ }
+ if(typeof transform!=='undefined' && transform &&
+    typeof transform.attach==='function'){
+  transform.attach(selected.root);
+ }
+ clEasyControlMessage('Character selected. View ko manually adjust kar sakte ho.');
+}
+
+function clBindEasyCharacterControls(){
+ const reset=document.getElementById('clEasyResetTransform');
+ const center=document.getElementById('clEasyCenterCharacter');
+ const focus=document.getElementById('clEasyFocusCharacter');
+ if(reset && reset.dataset.bound!=='true'){
+  reset.dataset.bound='true';
+  reset.addEventListener('click',clEasyResetTransform);
+ }
+ if(center && center.dataset.bound!=='true'){
+  center.dataset.bound='true';
+  center.addEventListener('click',clEasyCenterCharacter);
+ }
+ if(focus && focus.dataset.bound!=='true'){
+  focus.dataset.bound='true';
+  focus.addEventListener('click',clEasyFocusCharacter);
+ }
+}
+
+// HEMANTA_DIRECTOR_BRIDGE_DIAGNOSTICS_PATCH_30

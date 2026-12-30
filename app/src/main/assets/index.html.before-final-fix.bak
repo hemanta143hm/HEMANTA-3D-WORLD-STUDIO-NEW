@@ -1,0 +1,669 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#0a0e18"><title>HEMANTA 3D WORLD STUDIO</title><link rel="stylesheet" href="styles.css"></head>
+<body><div class="app-shell">
+<aside class="sidebar" id="sidebar"><div class="brand"><div class="brand-mark">H</div><div><b>HEMANTA</b><small>3D WORLD STUDIO</small></div></div><nav id="nav">
+<button class="nav-item active" data-page="dashboard">⌂ <span>Dashboard</span></button><button class="nav-item" data-page="assets">▦ <span>Asset Library</span></button><button class="nav-item" data-page="worlds">◈ <span>My Worlds</span></button><button class="nav-item" data-page="characters">♟ <span>Character Library</span></button><button class="nav-item" data-page="vehicles">▰ <span>Vehicles</span></button><button class="nav-item" data-page="animation">✧ <span>Animation Studio</span></button><button class="nav-item" data-page="ai">✦ <span>AI Video Studio</span></button><button class="nav-item" data-page="manual">▶ <span>Manual Director</span></button><button class="nav-item" data-page="library">▣ <span>My Projects</span></button><button class="nav-item" data-page="settings">⚙ <span>Settings</span></button></nav><div class="sidebar-foot">MILESTONE 1 · FOUNDATION</div></aside>
+<main class="main"><header class="topbar"><button class="icon-btn mobile-menu" id="menuBtn">☰</button><div><div class="eyebrow">CREATIVE WORKSPACE</div><h1 id="pageTitle">Dashboard</h1></div><div class="top-actions"><span class="offline-pill"><i></i> Local workspace</span><button class="primary small" id="newProject">＋ New Project</button></div></header>
+<section class="page active" id="page-dashboard"><div class="hero"><div><span class="eyebrow">YOUR 3D CREATION SPACE</span><h2>Build worlds.<br><em>Create stories.</em></h2><p>Import your own 3D assets, organize projects and prepare scenes for animation.</p><button class="primary" data-go="assets">Open Asset Library <b>→</b></button></div><div class="hero-art"><div class="orb orb-a"></div><div class="orb orb-b"></div><div class="hero-cube">◆</div><div class="art-caption">WORLD STUDIO / 001</div></div></div>
+<div class="section-head"><div><span class="eyebrow">WORKSPACE</span><h2>Studio modules</h2></div><span class="muted">Choose where to work</span></div><div class="module-grid">
+<div class="module-card" data-go="assets"><div class="module-icon">▦</div><h3>Asset Library</h3><p>Import and organize GLB / GLTF models.</p><span>Open library →</span></div><div class="module-card" data-go="worlds"><div class="module-icon">◈</div><h3>World Builder</h3><p>Create and manage separate world projects.</p><span>Open worlds →</span></div><div class="module-card" data-go="animation"><div class="module-icon">✧</div><h3>Animation Studio</h3><p>Plan character actions and timelines.</p><span>Open studio →</span></div><div class="module-card" data-go="ai"><div class="module-icon">✦</div><h3>AI Video Studio</h3><p>Story planning workspace foundation.</p><span>Open studio →</span></div><div class="module-card" data-go="characters"><div class="module-icon">♟</div><h3>Character Library</h3><p>Create characters, build keyframe animations and generate motion with Gemini AI.</p><span>Open Character Library →</span></div></div>
+<div class="section-head"><div><span class="eyebrow">RECENT ACTIVITY</span><h2>Your projects</h2></div></div><div class="project-list" id="recentProjects"><div class="empty-state">No projects yet. Create your first local project.</div></div></section>
+<section class="page" id="page-assets"><div class="page-intro"><div><span class="eyebrow">YOUR PERSONAL MODEL COLLECTION</span><h2>Asset Library</h2><p>Import models and keep your original files safe in local storage.</p></div><label class="primary upload-btn">＋ Import Assets<input id="assetInput" type="file" accept=".glb,.gltf,.bin,.png,.jpg,.jpeg,.webp,.zip" multiple hidden></label></div><div class="toolbar"><input id="assetSearch" class="search" placeholder="Search your assets…"><select id="assetCategory"><option value="all">All categories</option><option>Characters</option><option>Objects & Props</option><option>Buildings</option><option>Nature</option><option>Roads & Structures</option><option>Vehicles</option><option>Animations</option></select></div><div class="asset-grid" id="assetGrid"><div class="empty-state">Your library is empty. Import a GLB or GLTF model to begin.</div></div><p class="hint">Supported import: GLB, GLTF and ZIP packages. GLTF dependencies should be kept together. Imported files remain local to this device.</p></section>
+<section class="page" id="page-worlds"><div class="page-intro"><div><span class="eyebrow">INDEPENDENT PROJECTS</span><h2>My Worlds</h2><p>Each world will have its own saved scene and assets.</p></div><button class="primary" id="createWorld">＋ Create World</button></div><div class="world-grid" id="worldGrid"><div class="empty-state">No worlds created yet.</div></div>
+
+<div class="world-editor" id="worldEditor" hidden>
+    <div class="world-editor-heading">
+        <div>
+            <span class="eyebrow">WORLD CONFIGURATION</span>
+            <h2 id="worldEditorTitle">Edit World</h2>
+        </div>
+        <button class="secondary" id="closeWorldEditor">← Back to Worlds</button>
+    </div>
+
+    <div class="world-settings-grid">
+        <label>World name
+            <input id="worldName" class="search" maxlength="60">
+        </label>
+
+        <label>World environment
+            <select id="worldTemplate">
+                <option value="village">Indian Village</option>
+                <option value="city">Modern City</option>
+                <option value="school">School Campus</option>
+                <option value="market">Indian Market</option>
+                <option value="horror">Horror World</option>
+                <option value="beach">Beach</option>
+                <option value="forest">Forest</option>
+                <option value="custom">Custom World</option>
+            </select>
+        </label>
+
+        <label>World size
+            <select id="worldSize">
+                <option value="small">Small</option>
+                <option value="medium">Medium</option>
+                <option value="large">Large</option>
+            </select>
+        </label>
+
+        <label>Time of day
+            <select id="worldTime">
+                <option value="morning">Morning</option>
+                <option value="afternoon">Afternoon</option>
+                <option value="evening">Evening</option>
+                <option value="night">Night</option>
+            </select>
+        </label>
+
+        <label>Weather
+            <select id="worldWeather">
+                <option value="clear">Clear</option>
+                <option value="cloudy">Cloudy</option>
+                <option value="rain">Rain</option>
+                <option value="fog">Fog</option>
+            </select>
+        </label>
+    </div>
+
+    <div class="world-editor-actions">
+        <button class="primary" id="saveWorldSettings">Save World Settings</button>
+        <button class="secondary" id="cancelWorldEdit">Cancel</button>
+    </div>
+
+
+
+    <section class="environment-panel" id="environment-panel">
+        <div class="environment-heading">
+            <h3>Ground & Environment Studio</h3>
+            <span>World environment controls</span>
+        </div>
+        <div class="environment-grid">
+            <label>Ground size
+                <select id="groundSize">
+                    <option value="50">Small (50)</option>
+                    <option value="100" selected>Medium (100)</option>
+                    <option value="200">Large (200)</option>
+                    <option value="300">Extra Large (300)</option>
+                </select>
+            </label>
+            <label>Ground color
+                <input id="groundColor" type="color" value="#6b9b58">
+            </label>
+            <label>Ground height
+                <input id="groundHeight" type="number" min="-50" max="50" step="0.5" value="0">
+            </label>
+            <label>Grid divisions
+                <input id="gridDivisions" type="number" min="2" max="300" value="100">
+            </label>
+            <label>Sky color
+                <input id="skyColor" type="color" value="#9bc7e8">
+            </label>
+            <label>Lighting / Time
+                <select id="environmentTime">
+                    <option value="morning">Morning</option>
+                    <option value="afternoon">Afternoon</option>
+                    <option value="evening">Evening</option>
+                    <option value="night">Night</option>
+                </select>
+            </label>
+        </div>
+        <label class="terrain-brush">Terrain brush size <input id="terrainBrush" type="range" min="1" max="12" value="4"></label><p class="hint">Terrain tools: choose Raise, Lower or Smooth, then drag on the ground in the 3D viewport. Environment settings automatically save with the current world.</p>
+    </section>
+
+    <div class="viewport-panel">
+        <div class="viewport-heading">
+            <h3>3D World Viewport</h3>
+            <span id="viewportStatus">3D engine ready</span>
+        </div>
+        <div id="worldViewport">
+            <div id="viewportLoading">Initializing 3D World...</div>
+        </div>
+        <div class="viewport-toolbar">
+            <button id="addCube" type="button">Add Cube</button>
+            <button id="addSphere" type="button">Add Sphere</button>
+            <button id="addTree" type="button">Add Tree</button>
+            <button id="terrainRaise" type="button">Terrain Raise</button>
+            <button id="terrainLower" type="button">Terrain Lower</button>
+            <button id="terrainSmooth" type="button">Terrain Smooth</button>
+            <button id="resetCamera" type="button">Reset Camera</button>
+    <button type="button" id="modeSelect">Select</button>
+    <button type="button" id="modeMove">Move</button>
+    <button type="button" id="modeRotate">Rotate</button>
+    <button type="button" id="modeScale">Scale</button>
+
+            <label class="secondary">Import GLB / GLTF + Textures
+                <input id="model3DInput" type="file" accept=".glb,.gltf,.bin,.png,.jpg,.jpeg,.webp" multiple hidden>
+            </label>
+        </div>
+    </div>
+
+    <div class="object-editor-panel" id="objectEditorPanel">
+        <div class="object-editor-heading">
+            <h3>Object Properties</h3>
+            <span id="selectedObjectName">No object selected</span>
+        </div>
+        <div class="transform-grid">
+            <label>Position X<input type="number" id="objectPosX" step="0.1" value="0"></label>
+            <label>Position Y<input type="number" id="objectPosY" step="0.1" value="0"></label>
+            <label>Position Z<input type="number" id="objectPosZ" step="0.1" value="0"></label>
+            <label>Rotation X<input type="number" id="objectRotX" step="5" value="0"></label>
+            <label>Rotation Y<input type="number" id="objectRotY" step="5" value="0"></label>
+            <label>Rotation Z<input type="number" id="objectRotZ" step="5" value="0"></label>
+            <label>Scale<input type="number" id="objectScale" min="0.1" max="20" step="0.1" value="1"></label>
+        </div>
+        <div class="transform-grid">
+            <label>Object Color
+                <input type="color" id="objectColor" value="#ffffff" disabled>
+            </label>
+        </div>
+        <div class="object-color-presets">
+            <span>Quick Colors</span>
+            <button type="button" data-object-color="#ffffff" aria-label="White">White</button>
+            <button type="button" data-object-color="#e53935" aria-label="Red">Red</button>
+            <button type="button" data-object-color="#2196f3" aria-label="Blue">Blue</button>
+            <button type="button" data-object-color="#4caf50" aria-label="Green">Green</button>
+            <button type="button" data-object-color="#ffeb3b" aria-label="Yellow">Yellow</button>
+            <button type="button" data-object-color="#8e44ad" aria-label="Purple">Purple</button>
+            <button type="button" data-object-color="#ff9800" aria-label="Orange">Orange</button>
+        </div>
+        <div class="object-editor-actions" id="transformModeButtons">
+            <button type="button" id="modeSelectPanel">Select</button>
+            <button type="button" id="modeMovePanel">Move</button>
+            <button type="button" id="modeRotatePanel">Rotate</button>
+            <button type="button" id="modeScalePanel">Scale</button>
+        </div>
+        <div class="object-editor-actions">
+            <button type="button" id="duplicateObject">Duplicate</button>
+            <button type="button" id="deleteObject">Delete</button>
+            <button type="button" id="undoObject">Undo</button>
+            <button type="button" id="redoObject">Redo</button>
+        </div>
+        <div class="object-editor-actions advanced-object-tools">
+            <button type="button" id="copyObjects">Copy</button>
+            <button type="button" id="pasteObjects">Paste</button>
+            <button type="button" id="snapGround">Snap to Ground</button>
+            <button type="button" id="toggleGrid">Hide Grid</button>
+        </div>
+        <div class="object-editor-actions advanced-object-tools">
+            <input type="text" id="renameObjectInput"
+                   placeholder="New object name" maxlength="60">
+            <button type="button" id="renameObject">Rename</button>
+            <button type="button" id="lockObjects">Lock</button>
+            <button type="button" id="visibilityObjects">Hide / Show</button>
+        </div>
+        <p class="hint">Tip: Shift + click/tap se multiple objects select karo.</p>
+        <p class="hint">3D object select karke properties edit karo.</p>
+    </div>
+<div class="notice">
+        World configuration is saved locally. Terrain, buildings, roads and
+        real-time 3D editing will be implemented in later milestones.
+    </div>
+</div>
+</section>
+
+<section class="page character-editor-page" id="page-characters">
+ <div class="character-editor-topbar">
+  <div class="character-editor-brand">
+   <span class="eyebrow">HEMANTA 3D WORLD STUDIO</span>
+   <h2>Character Library</h2>
+  </div>
+  <div class="character-editor-tools">
+   <button class="secondary" id="clManagerToggle">♟ Characters</button>
+   <button class="secondary" id="clImportButton">＋ Import 3D</button>
+   <button class="secondary" id="clFrame">⌖ Frame</button>
+  </div>
+ </div>
+
+ <div class="cl-workspace">
+  <div class="cl-stage-column">
+   <div class="cl-stage" id="clStage">
+    <div class="cl-stage-loading" id="clLoading">Preparing 3D Character Studio…</div>
+    <div class="cl-stage-caption">
+     <strong id="clCharacterName">Aarav</strong>
+     <span id="clStageStatus">3D Editor</span>
+    </div>
+    <div class="cl-stage-tools">
+     <button data-cl-mode="translate" title="Move">↔</button>
+     <button data-cl-mode="rotate" title="Rotate">⟳</button>
+     <button data-cl-mode="scale" title="Scale">⤢</button>
+     <button id="clTransformToggle" title="Transform controls">✥</button>
+    </div>
+   </div>
+
+   <div class="cl-timeline">
+    <div class="cl-timeline-head">
+     <div><span class="eyebrow">ANIMATION TIMELINE</span><strong>Keyframe Editor</strong></div>
+     <div class="cl-transport">
+      <button id="clStop">■</button>
+      <button id="clPlay">▶</button>
+      <button id="clAddKey" class="primary">＋ Keyframe</button>
+     </div>
+    </div>
+    <div class="cl-clip-row">
+     <input id="clClipName" value="My Animation" placeholder="Animation clip name">
+     <button id="clSaveClip" class="primary">Save Clip</button>
+     <select id="clSavedClips"><option value="">Saved clips</option></select>
+     <button id="clSendToDirector" type="button">Use in Manual Director</button>
+    </div>
+    <section class="cl-ai-panel">
+     <div class="cl-ai-heading">
+      <div>
+       <span class="eyebrow">GEMINI POWERED MOTION</span>
+       <strong>AI Animation Director</strong>
+       <small>Character select karo aur natural language mein animation batao.</small>
+      </div>
+      <span class="cl-ai-tag">AI</span>
+     </div>
+     <textarea id="clAiPrompt" rows="3" placeholder="Example: Character ko natural walking karwao, phir ruk kar right hand se wave kare. Body balance aur foot movement realistic rakho."></textarea>
+     <div class="cl-ai-actions">
+      <button id="clAiGenerate" class="primary" type="button">✦ Generate Animation</button>
+      <span id="clAiStatus" role="status">Ready — character select karo.</span>
+     </div>
+    </section>
+    <div class="cl-time-row">
+     <span id="clTimeLabel">0.0s</span>
+     <input type="range" id="clTimeline" min="0" max="10" step="0.1" value="0">
+     <span>10s</span>
+    </div>
+    <div class="cl-key-track" id="clKeyTrack">
+     <span>No keyframes yet — move a body part and add a keyframe.</span>
+    </div>
+   </div>
+  </div>
+
+  <aside class="cl-manager" id="clManager">
+   <div class="cl-panel-head">
+    <div><span class="eyebrow">CHARACTER MANAGER</span><h3>Characters</h3></div>
+    <button id="clManagerClose">×</button>
+   </div>
+   <input id="clSearch" class="search" placeholder="Search characters…">
+   <div class="cl-character-list" id="clCharacterList"></div>
+  </aside>
+ </div>
+
+ <div class="cl-properties">
+  <div class="cl-property-section">
+   <span class="eyebrow">SELECTED OBJECT</span>
+   <select id="clBodyPart">
+    <option value="root">Full Character</option>
+    <option value="body">Body</option>
+    <option value="head">Head</option>
+    <option value="arms">Left Arm</option>
+    <option value="arms2">Right Arm</option>
+    <option value="elbows">Left Forearm</option>
+    <option value="elbows2">Right Forearm</option>
+    <option value="wrists">Left Hand</option>
+    <option value="wrists2">Right Hand</option>
+    <option value="legs">Left Leg</option>
+    <option value="legs2">Right Leg</option>
+    <option value="knees">Left Lower Leg</option>
+    <option value="knees2">Right Lower Leg</option>
+    <option value="ankles">Left Foot</option>
+    <option value="ankles2">Right Foot</option>
+   </select>
+  </div>
+  <div class="cl-property-section">
+   <span class="eyebrow">TRANSFORM</span>
+   <div class="cl-transform-buttons">
+    <button data-cl-mode="translate">Move</button>
+    <button data-cl-mode="rotate">Rotate</button>
+    <button data-cl-mode="scale">Scale</button>
+   </div>
+  </div>
+  <div class="cl-property-section">
+   <span class="eyebrow">ANIMATION</span>
+   <span id="clKeyCount">0 keyframes</span>
+   <span id="clClipStatus">Unsaved animation</span>
+  </div>
+ </div>
+ <input id="clFileInput" type="file" accept=".glb,.gltf,.bin,.png,.jpg,.jpeg" multiple hidden>
+</section>
+
+<section class="page" id="page-vehicles"><div class="page-intro"><div><span class="eyebrow">VEHICLE COLLECTION</span><h2>Vehicle Studio</h2><p>Configure an imported vehicle and control it in the active 3D world.</p></div><button class="secondary" data-go="assets">＋ Import vehicle</button></div><div id="vehicleList" class="studio-list"></div><div class="settings-card vehicle-config"><h3>Vehicle setup profile</h3><label>Selected vehicle<select id="vehicleAsset"><option value="">Choose a vehicle asset</option></select></label><div class="studio-form-grid"><label>Wheel count<input id="vehicleWheels" type="number" min="0" max="24" value="4"></label><label>Max speed (km/h)<input id="vehicleSpeed" type="number" min="1" max="500" value="60"></label><label>Steering type<select id="vehicleSteering"><option value="front">Front wheel</option><option value="all">All wheel</option><option value="none">No steering</option></select></label><label>Drive type<select id="vehicleDrive"><option>Front wheel drive</option><option>Rear wheel drive</option><option>All wheel drive</option><option>Not configured</option></select></label></div><button class="primary" id="saveVehicleProfile">Save vehicle profile</button><div class="action-row"><button class="secondary" id="spawnVehicle">Load vehicle into world</button><button class="secondary" id="vehicleForward">Accelerate ▲</button><button class="secondary" id="vehicleReverse">Reverse ▼</button><button class="secondary" id="vehicleLeft">Steer ◀</button><button class="secondary" id="vehicleRight">Steer ▶</button><button class="secondary" id="vehicleStop">Brake / Stop</button></div><p class="hint">This is a lightweight arcade transform controller, not a full wheel/suspension physics simulation. Vehicle models should be oriented forward along their local +Z axis.</p></div></section>
+<section class="page" id="page-animation"><div class="page-intro"><div><span class="eyebrow">CHARACTER PERFORMANCE</span><h2>Animation Studio</h2><p>Build, save and play a timeline using available animations in imported GLB characters.</p></div></div><div class="settings-card"><div class="studio-form-grid"><label>Character<select id="timelineCharacter"><option value="">No character selected</option></select></label><label>Action<select id="timelineAction"><option>Idle</option><option>Walk</option><option>Run</option><option>Jump</option><option>Sit</option><option>Talk</option><option>Dance</option><option>Wave</option><option>Eat</option><option>Sleep</option><option>Swim</option><option>Drive</option><option>Custom</option></select></label><label>Duration (seconds)<input id="timelineDuration" type="number" min="0.1" max="600" step="0.1" value="3"></label><label>Repeat<select id="timelineRepeat"><option value="1">Once</option><option value="2">2 times</option><option value="3">3 times</option><option value="loop">Loop</option></select></label></div><button class="primary" id="addTimelineAction">＋ Add to timeline</button><div class="action-row"><button class="secondary" id="playTimeline">▶ Play timeline</button><button class="secondary" id="stopTimeline">■ Stop playback</button><button class="secondary" id="clearTimeline">Clear timeline</button></div><div class="section-head"><div><span class="eyebrow">SEQUENCE</span><h2>Action Timeline</h2></div></div><div id="timelineList" class="timeline-list"></div><p class="hint">Timeline rows are scheduled sequentially. A matching GLTF clip name is used when available; otherwise the scene plan remains editable without inventing animation data.</p></div></section>
+<section class="page" id="page-ai"><div class="page-intro"><div><span class="eyebrow">STORY TO SCREEN</span><h2>AI Video Studio</h2><p>Build an editable scene plan from a story. This offline build does not call a cloud AI service.</p></div></div><div class="settings-card"><div class="action-row"><button class="secondary" id="geminiManageKey">Configure Gemini API Key</button></div><label>Story / script<textarea id="storyInput" rows="7" placeholder="Yahan apni kahani likho. Har paragraph ko alag scene me plan kiya jayega..."></textarea></label><div class="studio-form-grid"><label>Video format<select id="storyFormat"><option value="9:16">Portrait 9:16 (Shorts)</option><option value="16:9">Landscape 16:9 (YouTube)</option></select></label><label>Scene duration (seconds)<input id="storySceneDuration" type="number" min="2" max="60" value="8"></label></div><button class="primary" id="buildStoryboard">Build editable storyboard</button><div id="storyboardList" class="storyboard-list"></div><div class="action-row"><button class="secondary" id="storyToDirector">Send storyboard to Director</button></div><p class="hint">Online generative AI, Hindi voice generation and API integration need a separately configured secure backend/API key. No key is embedded in this app.</p></div></section>
+<section class="page" id="page-manual">
+  <iframe id="originalManualStudioFrame"
+    src="manual-studio/index.html"
+    title="Original 3D Cartoon Studio"
+    allow="camera; microphone; autoplay"
+    loading="eager"></iframe>
+  <div class="page-intro director-intro">
+    <div>
+      <span class="eyebrow">HEMANTA CREATIVE WORKSPACE</span>
+      <h2>3D Movie Making Studio</h2>
+      <p>Characters, worlds, camera, animation aur video direction ek hi jagah.</p>
+    </div>
+    <span class="director-live-status" id="directorStudioStatus">STUDIO READY</span>
+  </div>
+
+  <div class="director-workspace">
+
+    <div class="director-stage-card">
+      <div class="director-stage-heading">
+        <div><span class="eyebrow">LIVE PREVIEW</span><h3>3D World Preview</h3></div>
+        <span id="directorCameraLabel">Camera 1 · Free</span>
+      </div>
+      <div id="directorViewportDock" class="director-viewport-dock">
+        <div class="director-viewport-placeholder">
+          <span>3D VIEWPORT</span>
+          <p>World open karo. Existing 3D viewport yahan connect hoga.</p>
+        </div>
+      </div>
+      <div class="director-stage-toolbar">
+        <button type="button" id="cameraFree" class="secondary">Free Camera</button>
+        <button type="button" id="cameraClose" class="secondary">Follow</button>
+        <button type="button" id="cameraFar" class="secondary">Far Follow</button>
+        <button type="button" id="cameraManual" class="secondary">Manual</button>
+        <button type="button" id="directorCinematic" class="secondary">Cinematic</button>
+      </div>
+    </div>
+
+    <div class="director-control-card">
+      <div class="director-section-heading">
+        <div><span class="eyebrow">CAST & PERFORMANCE</span><h3>Character Director</h3></div>
+        <button type="button" class="secondary" data-go="characters">Character Store</button>
+      </div>
+      <div class="director-form-grid">
+        <label>Choose character
+          <select id="manualCharacter"><option value="">Choose character</option></select>
+        </label>
+        <label>Action
+          <select id="manualAction">
+            <option>Idle</option><option>Walk</option><option>Run</option>
+            <option>Jump</option><option>Talk</option><option>Wave</option>
+            <option>Dance</option><option>Interact</option><option>Clap</option>
+            <option>Cheer</option><option>Bow</option><option>Think</option>
+          </select>
+        </label>
+      </div>
+      <div class="action-row">
+        <button class="primary" id="directorLoadCharacter">＋ Add to World</button>
+        <button class="secondary" id="directorDuplicateCharacter">Duplicate</button>
+        <button class="secondary" id="directorDeleteCharacter">Remove Selected</button>
+      </div>
+      <div class="director-world-character-manager">
+        <div class="director-section-heading">
+          <h3>Characters in Current World</h3>
+          <button type="button" class="secondary" id="directorRefreshWorldCharacters">↻ Refresh</button>
+        </div>
+        <p class="hint">Current world mein loaded characters select, frame ya remove karo.</p>
+        <div id="directorWorldCharacterList" class="director-world-character-list">
+          <p class="hint">World character list loading...</p>
+        </div>
+      </div>
+      <div class="director-section-heading"><h3>Character Actions</h3></div>
+      <div class="director-action-grid">
+        <button data-action="idle">Idle</button>
+        <button data-action="walk">Walk</button>
+        <button data-action="run">Run</button>
+        <button data-action="jump">Jump</button>
+        <button data-action="dance">Dance</button>
+        <button data-action="wave">Wave</button>
+        <button data-action="talk">Talk</button>
+        <button data-action="clap">Clap</button>
+        <button data-action="cheer">Cheer</button>
+        <button data-action="bow">Bow</button>
+        <button data-action="think">Think</button>
+        <button data-action="laugh">Laugh</button>
+      </div>
+      <div class="director-section-heading"><h3>Emotions</h3></div>
+      <div class="director-action-grid director-emotions">
+        <button data-emotion="happy">Happy</button>
+        <button data-emotion="sad">Sad</button>
+        <button data-emotion="angry">Angry</button>
+        <button data-emotion="wow">Wow</button>
+      </div>
+    </div>
+
+    <div class="director-control-card">
+      <div class="director-section-heading">
+        <div><span class="eyebrow">WORLD BUILDER</span><h3>World & Environment</h3></div>
+        <button type="button" class="secondary" data-go="worlds">My Worlds</button>
+      </div>
+      <div class="director-form-grid">
+        <label>Environment preset
+          <select id="directorEnvironment">
+            <option value="">Select environment</option>
+            <option>Village</option><option>City</option><option>Beach</option>
+            <option>Horror</option><option>School</option><option>Market</option>
+            <option>Jungle</option><option>Police Station</option><option>Hospital</option>
+            <option>Railway</option><option>Airport</option><option>Farm</option>
+            <option>Restaurant</option><option>Hotel</option><option>Temple</option>
+            <option>Festival</option>
+          </select>
+        </label>
+        <label>Saved shooting world
+          <select id="directorSavedWorld">
+            <option value="">Choose saved world</option>
+          </select>
+        </label>
+        <label>Sun time
+          <select id="directorSunTime">
+            <option value="morning">Morning</option><option value="afternoon">Afternoon</option>
+            <option value="evening">Evening</option><option value="night">Night</option>
+          </select>
+        </label>
+      </div>
+      <div class="action-row">
+        <button type="button" id="directorLoadSavedWorld" class="primary">Load Selected World</button>
+        <button type="button" id="directorNewWorld" class="secondary">＋ New World</button>
+        <button type="button" id="directorSaveWorld" class="secondary">Save World</button>
+        <button type="button" id="directorResetWorld" class="secondary">Reset View</button>
+      </div>
+      <div class="director-section-heading"><h3>Environment Animations</h3></div>
+      <div class="director-toggle-grid">
+        <label><input type="checkbox" id="directorBirds"> Birds</label>
+        <label><input type="checkbox" id="directorButterflies"> Butterflies</label>
+        <label><input type="checkbox" id="directorDeer"> Deer</label>
+        <label><input type="checkbox" id="directorTigers"> Tigers</label>
+        <label><input type="checkbox" id="directorMonkeys"> Monkeys & Dogs</label>
+        <label><input type="checkbox" id="directorGrass"> Grass & Flowers</label>
+        <label><input type="checkbox" id="directorClouds"> Clouds</label>
+      </div>
+      <button type="button" class="secondary" id="directorStartAnimations">▶ Start All Animations</button>
+    </div>
+
+    <div class="director-control-card">
+      <div class="director-section-heading"><div><span class="eyebrow">TRANSFORM & MOVEMENT</span><h3>Character Control</h3></div></div>
+      <div class="director-controller-layout">
+        <div class="director-pad">
+          <button data-move="forward">▲</button>
+          <div>
+            <button data-move="left">◀</button>
+            <button data-move="stop">●</button>
+            <button data-move="right">▶</button>
+          </div>
+          <button data-move="back">▼</button>
+        </div>
+        <div class="director-action-grid">
+          <button data-action="walk">Walk</button>
+          <button data-action="run">Run</button>
+          <button data-action="jump">Jump</button>
+          <button data-action="dance">Dance</button>
+        </div>
+      </div>
+      <div class="director-transform-grid">
+        <label>Position X<input id="directorPosX" type="number" step="0.1" value="0"></label>
+        <label>Position Y<input id="directorPosY" type="number" step="0.1" value="0"></label>
+        <label>Position Z<input id="directorPosZ" type="number" step="0.1" value="0"></label>
+        <label>Rotation Y<input id="directorRotY" type="number" step="1" value="0"></label>
+        <label>Scale<input id="directorScale" type="number" min="0.01" step="0.1" value="1"></label>
+      </div>
+      <button type="button" class="secondary" id="directorApplyTransform">Apply Transform</button>
+    </div>
+
+    <div class="director-control-card">
+      <div class="director-section-heading"><div><span class="eyebrow">STORY & DIALOGUE</span><h3>Scene Director</h3></div></div>
+      <label class="director-full-label">Story / Dialogue
+        <textarea id="directorStoryText" rows="5" placeholder="Yahan scene, character dialogue aur story likho..."></textarea>
+      </label>
+      <div class="director-form-grid">
+        <label>Voice language
+          <select id="directorVoiceLanguage"><option value="hi-IN">Hindi</option><option value="en-IN">English India</option><option value="or-IN">Odia</option></select>
+        </label>
+        <label>Shot duration (seconds)
+          <input id="manualDuration" type="number" min="0.5" max="300" step="0.5" value="5">
+        </label>
+      </div>
+      <div class="director-audio-card">
+        <span class="eyebrow">YOUR ORIGINAL VOICE AUDIO</span>
+        <div class="action-row">
+          <button type="button" class="primary" id="directorRecordVoice">● Record My Voice</button>
+          <button type="button" class="secondary" id="directorStopVoice" disabled>■ Stop Voice</button>
+          <label class="secondary upload-btn">Import Audio
+            <input id="directorVoiceFile" type="file" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.opus,.webm" hidden>
+          </label>
+          <button type="button" class="secondary" id="directorPlayVoice" disabled>▶ Preview Voice</button>
+          <button type="button" class="secondary" id="directorClearVoice" disabled>Clear Audio</button>
+        </div>
+        <audio id="directorVoicePreview" controls preload="metadata" style="width:100%;margin-top:10px" hidden></audio>
+        <p class="hint" id="directorVoiceStatus">Apni story record karo ya audio import karo. Video mein original audio use hogi.</p>
+      </div>
+      <label class="director-full-label">Second conversation character
+        <select id="directorDuoCharacter">
+          <option value="">Choose second character</option>
+        </select>
+      </label>
+      <label>Auto Walk duration (seconds)
+        <input id="directorAutoWalkDuration" type="number" min="1" max="60" step="1" value="5">
+      </label>
+      <div class="action-row">
+        <button type="button" class="secondary" id="directorSpeak">Speak + Lip Sync</button>
+        <button type="button" class="secondary" id="directorDuo">Duo Conversation</button>
+        <button type="button" class="secondary" id="directorAutoWalk">Auto Walk</button>
+        <button type="button" class="secondary" id="directorGenerateStory">Generate Story</button>
+      </div>
+    </div>
+
+    <div class="director-control-card director-multi-cast-card">
+      <div class="director-section-heading">
+        <div>
+          <span class="eyebrow">MULTI CHARACTER SCENE</span>
+          <h3>Cast Manager</h3>
+        </div>
+        <span class="director-live-status">MULTI CAST</span>
+      </div>
+
+      <p class="hint">Multiple saved characters add karo. Har character ko alag Dance, Run, Walk, Talk ya Idle action assign karo.</p>
+
+      <div class="director-form-grid">
+        <label>Choose saved character
+          <select id="directorCastCharacter">
+            <option value="">Choose character</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="action-row">
+        <button type="button" class="primary" id="directorCastAdd">＋ Add to Cast</button>
+        <button type="button" class="secondary" id="directorCastFrame">◎ Frame All Characters</button>
+      </div>
+
+      <div class="director-camera-tools">
+        <span class="eyebrow">CAMERA CONTROL</span>
+        <div class="action-row">
+          <button type="button" class="secondary" id="directorZoomIn">＋ Zoom In</button>
+          <button type="button" class="secondary" id="directorZoomOut">－ Zoom Out</button>
+          <button type="button" class="secondary" id="directorFocusSelected">◎ Focus Selected</button>
+          <button type="button" class="secondary" id="directorFreeCamera">✥ Free Camera</button>
+          <button type="button" class="secondary" id="directorFollowSelectedNear">◎ Selected Near</button>
+          <button type="button" class="secondary" id="directorFollowSelectedFar">◎ Selected Far</button>
+          <button type="button" class="secondary" id="directorFollowSelectedCurrent">◎ Selected Current View</button>
+          <button type="button" class="secondary" id="directorFollowGroupNear">◎ Group Near</button>
+          <button type="button" class="secondary" id="directorFollowGroupFar">◎ Group Far</button>
+          <button type="button" class="secondary" id="directorFollowGroupCurrent">◎ Group Current View</button>
+        </div>
+        <div class="action-row">
+          <button type="button" class="secondary" id="directorPanLeft">← Pan</button>
+          <button type="button" class="secondary" id="directorPanRight">Pan →</button>
+          <button type="button" class="secondary" id="directorPanUp">↑ Pan</button>
+          <button type="button" class="secondary" id="directorPanDown">↓ Pan</button>
+        </div>
+        <p class="hint">Preview par drag karke rotate, mouse wheel ya pinch se zoom aur two-finger drag se pan karo.</p>
+      </div>
+
+      <div class="action-row">
+        <button type="button" class="primary" id="directorCastPlayAll">▶ Play All Actions</button>
+        <button type="button" class="secondary" id="directorCastStopAll">■ Stop All</button>
+      </div>
+      <div class="action-row">
+        <button type="button" class="secondary" id="directorCameraWide">Wide Shot</button>
+        <button type="button" class="secondary" id="directorCameraMedium">Medium Shot</button>
+        <button type="button" class="secondary" id="directorCameraClose">Close-up</button>
+      </div>
+
+      <div id="directorCastList" class="director-cast-list">
+        <p class="hint">Cast list loading...</p>
+      </div>
+    </div>
+
+    <div class="director-control-card">
+      <div class="director-section-heading"><div><span class="eyebrow">MOVIE PRODUCTION</span><h3>Shots & Video</h3></div></div>
+      <label class="director-export-resolution">
+        Video Resolution
+        <select id="directorVideoResolution">
+          <option value="480">480p · Fast</option>
+          <option value="720" selected>720p · Recommended</option>
+          <option value="1080">1080p · High Quality</option>
+        </select>
+      </label>
+      <div class="action-row">
+        <button type="button" class="primary" id="recordShot">＋ Add Shot</button>
+        <button type="button" class="secondary" id="directorPreview">▶ Preview</button>
+        <button type="button" class="secondary" id="directorStopPreview" disabled>■ Stop Preview</button>
+        <button type="button" class="secondary" id="directorSceneCheck">Scene Check</button>
+        <button type="button" class="primary" id="startCapture">● Create / Record Video</button>
+        <button type="button" class="secondary" id="stopCapture" disabled>■ Stop & Save</button>
+      </div>
+      <div id="captureStatus" class="hint">Video viewport recording · WebM format · Audio recording not included.</div>
+      <div id="directorTimeline" class="timeline-list"></div>
+    </div>
+  </div>
+</section>
+
+<section class="page" id="page-library">
+  <div class="page-intro">
+    <div><span class="eyebrow">YOUR CREATION COLLECTION</span>
+      <h2>My Projects</h2>
+      <p>Saved stories and recorded films. Open, play, rename or delete them.</p>
+    </div>
+    <button class="secondary" id="refreshProjectLibrary">↻ Refresh</button>
+  </div>
+  <div class="section-head"><div><span class="eyebrow">AI DIRECTOR</span><h2>Saved Stories</h2></div></div>
+  <div class="asset-grid" id="savedStoryGrid"><div class="empty-state">No saved stories yet.</div></div>
+  <div class="section-head"><div><span class="eyebrow">VIDEO COLLECTION</span><h2>Saved Films</h2></div></div>
+  <div class="asset-grid" id="savedFilmGrid"><div class="empty-state">No saved films yet.</div></div>
+</section>
+<section class="page" id="page-settings"><div class="page-intro"><div><span class="eyebrow">DEVICE PREFERENCES</span><h2>Settings & Backup</h2><p>Manage graphics quality and full local workspace backups.</p></div></div><div class="settings-card"><label>Graphics quality<select id="graphics"><option value="adaptive">Adaptive (recommended)</option><option value="low">Low – mobile performance</option><option value="medium">Medium</option><option value="high">High – capable devices</option></select></label><label>Workspace storage<select disabled><option>Local device storage</option></select></label><div class="action-row"><button class="primary" id="exportBackup">Export FULL backup (JSON)</button><label class="secondary upload-btn">Restore backup<input id="importBackup" type="file" accept=".json,application/json" hidden></label></div><p class="hint">Full JSON backup includes project records and imported binary assets encoded inside the file. Large asset libraries create large backup files; keep a copy outside the app.</p></div></section>
+
+<div class="gemini-overlay" id="geminiSetupOverlay" hidden>
+  <div class="gemini-dialog">
+    <span class="eyebrow">LOCAL AI CONFIGURATION</span>
+    <h2>Connect Gemini API</h2>
+    <p>Apni Gemini API key enter karo. Key is Android device par encrypted save hogi.</p>
+    <label>Gemini API Key
+      <input id="geminiApiKeyInput" type="password" autocomplete="off"
+        placeholder="Paste your Gemini API key">
+    </label>
+    <div class="action-row">
+      <button class="primary" id="geminiTestSave">Test & Save Key</button>
+      <button class="secondary" id="geminiSkip">Abhi nahi</button>
+    </div>
+    <p class="hint" id="geminiKeyStatus">Key chat ya GitHub par share mat karna.</p>
+  </div>
+</div>
+<footer>HEMANTA 3D WORLD STUDIO <span>Integrated development · v2.0.0 · Android-first local studio</span></footer></main></div><div class="toast" id="toast"></div><script src="js/storage.js"></script>
+<script src="vendor/fflate.min.js"></script>
+<script src="js/app.js"></script>
+<script src="js/world-editor.js"></script>
+<script src="vendor/three.min.js"></script>
+<script src="vendor/OrbitControls.js"></script>
+<script src="vendor/TransformControls.js"></script>
+<script src="vendor/GLTFLoader.js"></script>
+<script src="js/viewport.js"></script>
+<script src="js/studio-modules.js"></script>
+<script src="js/studio-runtime.js"></script>
+<script src="js/character-library-builder.js"></script>
+<script src="js/character-library.js"></script>
+</body></html>
