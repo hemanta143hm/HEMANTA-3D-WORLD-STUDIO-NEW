@@ -162,8 +162,21 @@ function loadBuiltIn(){
 
 function showCharacter(character){
  if(!character || !character.enabled) return;
+
+ // Stop all previous character animations before switching.
+ if(selected && selected!==character){
+  clStopKeyframes();
+  clStopPoseAnimation();
+ }
+
  if(selected) selected.root.visible=false;
  selected=character;
+
+ // Reset old character frame selection.
+ clSelectedKeyframe=-1;
+
+ // Refresh timeline for the newly selected character.
+ clRenderKeyframes();
  clRenderPoseLibrary();
  clPoseHistory=[];
  clPoseHistoryIndex=-1;
@@ -207,6 +220,7 @@ function renderManager(){
  allCharacters().filter(c=>c.name.toLowerCase().includes(search)).forEach(c=>{
   const row=document.createElement('div');
   row.className='cl-character-row';
+  row.dataset.imported = c.imported ? 'true' : 'false';
   if(selected===c) row.classList.add('active');
   if(!c.enabled) row.classList.add('is-disabled');
 
@@ -680,18 +694,26 @@ function clLoadKeyframes(){
 }
 
 function clAddPoseKeyframe(){
- const pose=clCapturePose();
- if(!pose){
+ if(!selected){
   clAppearanceStatus('Pehle character select karo.');
   return;
  }
+ const pose=clCapturePose();
+ if(!pose){
+  clAppearanceStatus('Pose capture nahi hua.');
+  return;
+ }
+ const count=clKeyframes.filter(
+  frame=>frame.pose?.character===selected.name
+ ).length;
  clKeyframes.push({
-  name:'Frame '+(clKeyframes.length+1),
+  name:'Frame '+(count+1),
   pose
  });
+ clSelectedKeyframe=clKeyframes.length-1;
  clSaveKeyframes();
  clRenderKeyframes();
- clAppearanceStatus('Keyframe added.');
+ clAppearanceStatus(selected.name+' timeline: Keyframe added.');
 }
 
 let clSelectedKeyframe=-1;
@@ -714,19 +736,26 @@ function clRenderKeyframes(){
  if(!track) return;
  track.replaceChildren();
 
- if(!clKeyframes.length){
+ const matching=clKeyframes
+  .map((frame,index)=>({frame,index}))
+  .filter(item=>selected &&
+   item.frame.pose?.character===selected.name);
+
+ if(!matching.length){
   const empty=document.createElement('small');
-  empty.textContent='No keyframes added.';
+  empty.textContent=selected
+   ? 'No keyframes for '+selected.name+'. Add Frame to begin.'
+   : 'Select a character to view its timeline.';
   track.appendChild(empty);
   return;
  }
 
- clKeyframes.forEach((frame,index)=>{
+ matching.forEach(({frame,index},visibleIndex)=>{
   const button=document.createElement('button');
   button.type='button';
   button.className='cl-keyframe-item';
-  button.textContent=String(index+1);
-  button.title=frame.name||('Frame '+(index+1));
+  button.textContent=String(visibleIndex+1);
+  button.title=frame.name||('Frame '+(visibleIndex+1));
   if(index===clSelectedKeyframe) button.classList.add('selected');
   button.addEventListener('click',()=>{
    clSelectedKeyframe=index;
@@ -851,11 +880,24 @@ function clPlayKeyframes(){
 }
 
 function clClearKeyframes(){
+ if(!selected){
+  clAppearanceStatus('Pehle character select karo.');
+  return;
+ }
  clStopKeyframes();
- clKeyframes=[];
+
+ const before=clKeyframes.length;
+ clKeyframes=clKeyframes.filter(
+  frame=>frame.pose?.character!==selected.name
+ );
+ const removed=before-clKeyframes.length;
+
+ clSelectedKeyframe=-1;
  clSaveKeyframes();
  clRenderKeyframes();
- clAppearanceStatus('Timeline cleared.');
+ clAppearanceStatus(
+  selected.name+' timeline cleared. '+removed+' frames removed.'
+ );
 }
 
 function clStopPoseAnimation(){
@@ -1180,6 +1222,7 @@ function setTransformMode(mode){
 function snapshot(){
  const result={};
  if(!selected) return result;
+
  partNames.forEach(part=>{
   const object=getPart(selected.source,part)||getPart(selected,part);
   if(!object) return;
@@ -1189,18 +1232,41 @@ function snapshot(){
    scale:object.scale.toArray()
   };
  });
+
+ // Save every imported GLB/GLTF skeleton bone.
+ selected.root.traverse(obj=>{
+  if(!obj.isBone) return;
+  const path=clObjectPath(obj,selected.root);
+  const key='__bone__'+path.join('.');
+  result[key]={
+   position:obj.position.toArray(),
+   quaternion:obj.quaternion.toArray(),
+   scale:obj.scale.toArray()
+  };
+ });
+
  return result;
 }
 
 function applySnapshot(data){
  if(!selected || !data) return;
+
  Object.keys(data).forEach(part=>{
-  const object=getPart(selected.source,part)||getPart(selected,part);
+  let object=null;
+
+  if(part.startsWith('__bone__')){
+   const path=part.slice(8).split('.').map(Number);
+   object=clFindPoseObject(selected.root,path);
+  }else{
+   object=getPart(selected.source,part)||getPart(selected,part);
+  }
+
   const state=data[part];
   if(!object || !state) return;
-  object.position.fromArray(state.position);
-  object.quaternion.fromArray(state.quaternion);
-  object.scale.fromArray(state.scale);
+
+  if(state.position) object.position.fromArray(state.position);
+  if(state.quaternion) object.quaternion.fromArray(state.quaternion);
+  if(state.scale) object.scale.fromArray(state.scale);
  });
 }
 
@@ -1363,46 +1429,107 @@ async function saveClip(){
 }
 
 // HEMANTA_DIRECTOR_BRIDGE_PATCH_22
+
 function sendClipToDirector(){
  if(!selected || !currentClip?.keyframes?.length){
   setStatus('Pehle character select karke animation keyframes banao.');
   return;
  }
- try{
-  const frame=document.getElementById('originalManualStudioFrame') ||
-   window.parent?.document?.getElementById('originalManualStudioFrame');
-  const studio=frame?.contentWindow?.studio;
+
+ const clip=JSON.parse(JSON.stringify(currentClip));
+ const name=String(selected.name || selected.root?.name || '').trim();
+
+ if(!name){
+  setStatus('Selected character ka naam nahi mila.');
+  return;
+ }
+
+ const frame=document.getElementById('originalManualStudioFrame') ||
+  window.parent?.document?.getElementById('originalManualStudioFrame');
+
+ if(!frame){
+  setStatus('Manual Director frame nahi mila.');
+  return;
+ }
+
+ setStatus('Director character load ho raha hai...');
+
+ let attempts=0;
+ const maxAttempts=60;
+
+ function retry(){
+  let studio;
+
+  try{
+   studio=frame.contentWindow?.studio;
+  }catch(error){
+   setStatus('Director access error: '+error.message);
+   return;
+  }
 
   if(!studio || typeof studio.playLibraryClip!=='function'){
-   setStatus('Manual Director ready nahi hai. Pehle Manual Director open karo.');
+   attempts++;
+   if(attempts<maxAttempts){
+    setTimeout(retry,250);
+   }else{
+    setStatus('Manual Director ready nahi hua. Director open karke dobara try karo.');
+   }
    return;
   }
 
-  const clip=JSON.parse(JSON.stringify(currentClip));
-  const name=String(selected.name || selected.root?.name || '').trim();
+  const heroes=Array.isArray(studio.heroes)?studio.heroes:[];
+  const wanted=name.trim().toLowerCase();
 
-  if(!name){
-   setStatus('Selected character ka naam nahi mila.');
+  const index=heroes.findIndex(h=>
+   String(h?.name||'').trim().toLowerCase()===wanted
+  );
+
+  if(index<0){
+   attempts++;
+   if(attempts<maxAttempts){
+    setTimeout(retry,250);
+   }else{
+    const available=heroes.map(h=>h?.name).filter(Boolean);
+    setStatus(
+     'Director mein '+name+' nahi mila. Character import complete hone ke baad retry karo.'
+    );
+    console.warn('[HM Director Bridge] Available heroes:',available);
+   }
    return;
   }
 
-  if(studio.playLibraryClip(name,clip,{loop:true})){
-   setStatus('Success: '+name+' ka animation Manual Director mein play ho raha hai.');
-   return;
+  const hero=heroes[index];
+
+  try{
+   if(hero.enabled===false && typeof studio.setCharacterEnabled==='function'){
+    studio.setCharacterEnabled(index,true);
+   }
+
+   if(!hero.onMap && typeof studio.addHeroToMap==='function'){
+    studio.addHeroToMap(index);
+   }
+
+   const result=studio.playLibraryClip(name,clip,{loop:true});
+
+   if(result){
+    setStatus('Success: '+name+' animation Director mein play ho raha hai.');
+    console.info('[HM Director Bridge] Animation started:',name,clip.name);
+    return;
+   }
+
+   attempts++;
+   if(attempts<maxAttempts){
+    setTimeout(retry,250);
+   }else{
+    setStatus('Character mila, lekin animation start nahi hua. Director console check karo.');
+   }
+  }catch(error){
+   console.error('[HM Director Bridge] Playback error:',error);
+   setStatus('Animation playback error: '+(error.message||'Unknown error'));
   }
-
-  const available=Array.isArray(studio.heroes)
-   ? studio.heroes.filter(h=>h?.enabled!==false).map(h=>h?.name).filter(Boolean)
-   : [];
-
-  setStatus(available.length
-   ? 'Matching character nahi mila. Available: '+available.slice(0,5).join(', ')
-   : 'Director mein character load karo, phir dobara bhejo.');
-
- }catch(error){
-  console.error('Director bridge failed:',error);
-  setStatus('Director bridge error: '+(error?.message||'Unknown error'));
  }
+
+ retry();
 }
 
 function chooseClip(){
@@ -2008,8 +2135,6 @@ window.HemantaCharacterLibrary={
  getCharacters:allCharacters
 };
 
-})();
-
 // PATCH 18 - EASY CHARACTER STUDIO NAVIGATION
 function clBindStudioNavigation(){
  const nav=document.getElementById('clStudioNavigation');
@@ -2080,9 +2205,10 @@ function clUpdateStudioDashboard(){
  const selectedName=document.getElementById('clDashboardSelected');
  const status=document.getElementById('clDashboardStatus');
 
- if(total) total.textContent=String(characters.length);
+ const all = allCharacters();
+ if(total) total.textContent=String(all.length);
  if(imported) imported.textContent=String(
-  characters.filter(item=>item.imported).length
+  all.filter(item=>item.imported).length
  );
  if(selectedName) selectedName.textContent=selected ? selected.name : 'None';
  if(status) status.textContent=selected ? 'Character Ready' : 'Select Character';
@@ -2168,3 +2294,5 @@ function clBindEasyCharacterControls(){
 }
 
 // HEMANTA_DIRECTOR_BRIDGE_DIAGNOSTICS_PATCH_30
+
+})();

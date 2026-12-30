@@ -11646,7 +11646,22 @@ function applyLibraryAnimation(h,dt){
 
  const a=left.data||{},b=right.data||{};
  for(const name of Object.keys(a)){
-  const object=objects[name],av=a[name],bv=b[name]||av;
+  let object=objects[name];
+
+  // Resolve imported GLB skeleton bones.
+  if(!object && name.startsWith('__bone__')){
+   const path=name.slice(8).split('.').map(Number);
+   object=h.root;
+   for(const index of path){
+    if(!object || !object.children[index]){
+     object=null;
+     break;
+    }
+    object=object.children[index];
+   }
+  }
+
+  const av=a[name],bv=b[name]||av;
   if(!object||!av) continue;
 
   if(name!=='root'&&av.position&&bv.position){
